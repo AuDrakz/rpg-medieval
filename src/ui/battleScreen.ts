@@ -1,6 +1,7 @@
 import type { ClassDef, EnemyDef, Item } from "../core/types";
 import { crearAventura, siguientePelea } from "../core/aventura";
-import type { ResultadoPelea } from "../core/aventura";
+import type { Aventura, ResultadoPelea } from "../core/aventura";
+import { borrarPartida, guardarPartida } from "../core/guardado";
 import { crearEnemigo, crearJugador, crearRng, vidaMaxima } from "../core/combat";
 import { bonosDeEquipo, describirItem, SLOTS } from "../core/loot";
 import { VICTORIAS_POR_ETAPA, xpParaSubir } from "../core/progression";
@@ -10,6 +11,7 @@ export interface OpcionesJuego {
   clase: ClassDef;
   enemigos: EnemyDef[]; // ordenados de menor a mayor dificultad
   alSalir: () => void;
+    aventura?: Aventura; // si viene, se continúa una partida guardada
 }
 
 const VELOCIDADES = [1, 2, 4, 8];
@@ -62,7 +64,8 @@ const PLANTILLA = `
 
 export function iniciarJuego(root: HTMLElement, opciones: OpcionesJuego): void {
   const { clase, enemigos, alSalir } = opciones;
-  const av = crearAventura(clase);
+  const continuada = opciones.aventura !== undefined;
+  const av = opciones.aventura ?? crearAventura(clase);
   const rng = crearRng(Date.now());
 
   let velocidad = VELOCIDADES[0];
@@ -219,6 +222,8 @@ export function iniciarJuego(root: HTMLElement, opciones: OpcionesJuego): void {
     if (r.retrocedioEtapa) log(`⬅ Retrocedes a la etapa ${av.etapa}`, "l-etapa");
     pintarHeroe();
     pintarEncabezado();
+    if (av.completada) borrarPartida();
+    else guardarPartida(av); // se guarda al terminar cada pelea
   }
 
   function mostrarFinal(): void {
@@ -242,6 +247,7 @@ export function iniciarJuego(root: HTMLElement, opciones: OpcionesJuego): void {
   async function bucle(): Promise<void> {
     pintarHeroe();
     pintarEncabezado();
+    if (continuada) log(`Partida cargada: ${clase.nombre} nivel ${av.heroe.nivel}, etapa ${av.etapa}.`, "l-etapa");
     while (activo && !av.completada) {
       await esperarPausa();
       if (!activo) return;

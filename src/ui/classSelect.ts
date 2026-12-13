@@ -1,10 +1,16 @@
 import type { ClassDef } from "../core/types";
 import { ICONO_CLASE, NOMBRE_STAT, STATS } from "./utils";
 
+export interface PartidaGuardada {
+  resumen: string; // ej: "Arquero · nivel 5 · etapa 6 de 10"
+  alContinuar: () => void;
+}
+
 export function mostrarSeleccionClase(
   root: HTMLElement,
   clases: ClassDef[],
   alElegir: (clase: ClassDef) => void,
+  guardada?: PartidaGuardada,
 ): void {
   const cartas = clases
     .map((c) => {
@@ -26,9 +32,16 @@ export function mostrarSeleccionClase(
   root.innerHTML = `
     <div class="seleccion">
       <h1>⚔️ Aventura Medieval</h1>
-      <p class="subtitulo">Elige tu clase. Tu héroe pelea solo: tú ves cómo crece.</p>
+      ${
+        guardada
+          ? `<div class="continuar"><div><b>Partida guardada</b><span>${guardada.resumen}</span></div><button id="btn-continuar" type="button">▶ Continuar</button></div>`
+          : ""
+      }
+      <p class="subtitulo">${guardada ? "O empieza una aventura nueva (reemplaza la guardada cuando termine tu primera pelea)." : "Elige tu clase. Tu héroe pelea solo: tú ves cómo crece."}</p>
       <div class="cartas">${cartas}</div>
     </div>`;
+
+  root.querySelector<HTMLButtonElement>("#btn-continuar")?.addEventListener("click", () => guardada?.alContinuar());
 
   root.querySelectorAll<HTMLButtonElement>(".carta-clase").forEach((boton) => {
     boton.addEventListener("click", () => {
