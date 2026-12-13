@@ -1,0 +1,43 @@
+[
+  {
+    "id": "guerrero",
+    "nombre": "Guerrero",
+    "descripcion": "Equilibrado: buen daño cuerpo a cuerpo y vida decente.",
+    "statPrincipal": "fuerza",
+    "tipoDanio": "fisico",
+    "multiplicadorDanio": 1,
+    "statsBase": { "fuerza": 10, "destreza": 5, "inteligencia": 2, "vitalidad": 8, "suerte": 3 },
+    "crecimientoPorNivel": { "fuerza": 3, "destreza": 1, "inteligencia": 0, "vitalidad": 2, "suerte": 1 }
+  },
+  {
+    "id": "tanque",
+    "nombre": "Tanque",
+    "descripcion": "Mucha vida y defensa, pero poco daño. Refleja parte del golpe.",
+    "statPrincipal": "vitalidad",
+    "tipoDanio": "fisico",
+    "multiplicadorDanio": 0.6,
+    "reflejo": 0.14,
+    "statsBase": { "fuerza": 6, "destreza": 3, "inteligencia": 2, "vitalidad": 12, "suerte": 2 },
+    "crecimientoPorNivel": { "fuerza": 1, "destreza": 0, "inteligencia": 0, "vitalidad": 3, "suerte": 1 }
+  },
+  {
+    "id": "arquero",
+    "nombre": "Arquero",
+    "descripcion": "Ataca a distancia con críticos altos, pero es frágil.",
+    "statPrincipal": "destreza",
+    "tipoDanio": "fisico",
+    "multiplicadorDanio": 1.1,
+    "statsBase": { "fuerza": 4, "destreza": 10, "inteligencia": 2, "vitalidad": 5, "suerte": 5 },
+    "crecimientoPorNivel": { "fuerza": 1, "destreza": 3, "inteligencia": 0, "vitalidad": 2, "suerte": 1 }
+  },
+  {
+    "id": "mago",
+    "nombre": "Mago",
+    "descripcion": "Daño mágico muy alto, pero poca vida.",
+    "statPrincipal": "inteligencia",
+    "tipoDanio": "magico",
+    "multiplicadorDanio": 1.15,
+    "statsBase": { "fuerza": 2, "destreza": 4, "inteligencia": 11, "vitalidad": 4, "suerte": 3 },
+    "crecimientoPorNivel": { "fuerza": 0, "destreza": 1, "inteligencia": 3, "vitalidad": 2, "suerte": 1 }
+  }
+]

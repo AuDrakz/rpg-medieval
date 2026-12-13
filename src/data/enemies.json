@@ -1,0 +1,12 @@
+[
+  {"id":"rata_gigante","nombre":"Rata gigante","nivel":1,"statPrincipal":"fuerza","tipoDanio":"fisico","stats":{"fuerza":8,"destreza":8,"inteligencia":0,"vitalidad":8,"suerte":3}},
+  {"id":"goblin","nombre":"Goblin","nivel":2,"statPrincipal":"fuerza","tipoDanio":"fisico","stats":{"fuerza":10,"destreza":6,"inteligencia":0,"vitalidad":12,"suerte":4}},
+  {"id":"esqueleto","nombre":"Esqueleto","nivel":3,"statPrincipal":"fuerza","tipoDanio":"fisico","stats":{"fuerza":12,"destreza":7,"inteligencia":0,"vitalidad":15,"suerte":5}},
+  {"id":"lobo","nombre":"Lobo salvaje","nivel":4,"statPrincipal":"fuerza","tipoDanio":"fisico","stats":{"fuerza":16,"destreza":16,"inteligencia":0,"vitalidad":14,"suerte":6}},
+  {"id":"orco","nombre":"Orco","nivel":5,"statPrincipal":"fuerza","tipoDanio":"fisico","stats":{"fuerza":22,"destreza":7,"inteligencia":0,"vitalidad":15,"suerte":6}},
+  {"id":"bandido","nombre":"Bandido","nivel":6,"statPrincipal":"fuerza","tipoDanio":"fisico","stats":{"fuerza":19,"destreza":11,"inteligencia":0,"vitalidad":22,"suerte":7}},
+  {"id":"troll","nombre":"Troll","nivel":7,"statPrincipal":"fuerza","tipoDanio":"fisico","stats":{"fuerza":16,"destreza":8,"inteligencia":0,"vitalidad":36,"suerte":8}},
+  {"id":"caballero_oscuro","nombre":"Caballero oscuro","nivel":8,"statPrincipal":"fuerza","tipoDanio":"fisico","stats":{"fuerza":32,"destreza":10,"inteligencia":0,"vitalidad":21,"suerte":9}},
+  {"id":"ogro","nombre":"Ogro","nivel":9,"statPrincipal":"fuerza","tipoDanio":"fisico","stats":{"fuerza":20,"destreza":10,"inteligencia":0,"vitalidad":42,"suerte":10}},
+  {"id":"dragon_joven","nombre":"Dragón joven","nivel":10,"statPrincipal":"fuerza","tipoDanio":"fisico","stats":{"fuerza":38,"destreza":12,"inteligencia":0,"vitalidad":26,"suerte":10}}
+]

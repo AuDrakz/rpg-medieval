@@ -1,60 +1,51 @@
-import './style.css'
-import heroImg from './assets/hero.png'
-import typescriptLogo from './assets/typescript.svg'
-import viteLogo from './assets/vite.svg'
-import { setupCounter } from './counter.ts'
+import classesJson from "./data/classes.json";
+import enemiesJson from "./data/enemies.json";
+import type { ClassDef, EnemyDef } from "./core/types";
+import {
+  crearEnemigo,
+  crearJugador,
+  crearRng,
+  simularCombate,
+} from "./core/combat";
 
-document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
-<section id="center">
-  <div class="hero">
-    <img src="${heroImg}" class="base" width="170" height="179">
-    <img src="${typescriptLogo}" class="framework" alt="TypeScript logo"/>
-    <img src="${viteLogo}" class="vite" alt="Vite logo" />
-  </div>
-  <div>
-    <h1>Get started</h1>
-    <p>Edit <code>src/main.ts</code> and save to test <code>HMR</code></p>
-  </div>
-  <button id="counter" type="button" class="counter"></button>
-</section>
+const clases = classesJson as unknown as ClassDef[];
+const enemigos = enemiesJson as unknown as EnemyDef[];
 
-<div class="ticks"></div>
+const lineas: string[] = [];
 
-<section id="next-steps">
-  <div id="docs">
-    <svg class="icon" role="presentation" aria-hidden="true"><use href="/icons.svg#documentation-icon"></use></svg>
-    <h2>Documentation</h2>
-    <p>Your questions, answered</p>
-    <ul>
-      <li>
-        <a href="https://vite.dev/" target="_blank">
-          <img class="logo" src="${viteLogo}" alt="" />
-          Explore Vite
-        </a>
-      </li>
-      <li>
-        <a href="https://www.typescriptlang.org" target="_blank">
-          <img class="button-icon" src="${typescriptLogo}" alt="">
-          Learn more
-        </a>
-      </li>
-    </ul>
-  </div>
-  <div id="social">
-    <svg class="icon" role="presentation" aria-hidden="true"><use href="/icons.svg#social-icon"></use></svg>
-    <h2>Connect with us</h2>
-    <p>Join the Vite community</p>
-    <ul>
-      <li><a href="https://github.com/vitejs/vite" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#github-icon"></use></svg>GitHub</a></li>
-      <li><a href="https://chat.vite.dev/" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#discord-icon"></use></svg>Discord</a></li>
-      <li><a href="https://x.com/vite_js" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#x-icon"></use></svg>X.com</a></li>
-      <li><a href="https://bsky.app/profile/vite.dev" target="_blank"><svg class="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#bluesky-icon"></use></svg>Bluesky</a></li>
-    </ul>
-  </div>
-</section>
+// 1) Una pelea de ejemplo con su log
+const claseDemo = clases.find((c) => c.id === "mago")!;
+const enemigoDemo = enemigos.find((e) => e.id === "goblin")!;
+const demo = simularCombate(
+  crearJugador(claseDemo, enemigoDemo.nivel),
+  crearEnemigo(enemigoDemo),
+  crearRng(Date.now()),
+);
+lineas.push("=== PELEA DE EJEMPLO ===", ...demo.log, "");
 
-<div class="ticks"></div>
-<section id="spacer"></section>
-`
+// 2) Tabla de balance: % de victorias (jugador con el mismo nivel que el enemigo)
+const SIMULACIONES = 500;
+lineas.push(`=== BALANCE (% victorias, ${SIMULACIONES} peleas c/u) ===`);
+lineas.push(
+  "Enemigo".padEnd(18) + clases.map((c) => c.nombre.padEnd(10)).join(""),
+);
 
-setupCounter(document.querySelector<HTMLButtonElement>('#counter')!)
+for (const enemigo of enemigos) {
+  let fila = `${enemigo.nombre} (nv${enemigo.nivel})`.padEnd(18);
+  for (const clase of clases) {
+    let victorias = 0;
+    for (let i = 0; i < SIMULACIONES; i++) {
+      const r = simularCombate(
+        crearJugador(clase, enemigo.nivel),
+        crearEnemigo(enemigo),
+        crearRng(i + 1),
+      );
+      if (r.ganador === "jugador") victorias++;
+    }
+    fila += `${Math.round((victorias / SIMULACIONES) * 100)}%`.padEnd(10);
+  }
+  lineas.push(fila);
+}
+
+const app = document.querySelector<HTMLDivElement>("#app")!;
+app.innerHTML = `<pre style="text-align:left">${lineas.join("\n")}</pre>`;
