@@ -43,11 +43,24 @@ export interface Combatant {
   reflejo: number;
 }
 
+// Un golpe del combate, pensado para que la interfaz lo anime
+export interface EventoCombate {
+  atacante: "jugador" | "enemigo";
+  danio: number;
+  critico: boolean;
+  reflejo: number; // daño devuelto al atacante (0 si no hubo)
+  vidaJugador: number; // vida de cada uno después de este golpe
+  vidaEnemigo: number;
+}
+
 export interface CombatResult {
   ganador: "jugador" | "enemigo";
   turnos: number;
   log: string[];
   vidaRestanteJugador: number;
+  vidaMaxJugador: number;
+  vidaMaxEnemigo: number;
+  eventos: EventoCombate[];
 }
 
 // ---------- Loot ----------

@@ -1,27 +1,14 @@
-import type {
-  ClassDef,
-  CombatResult,
-  Combatant,
-  EnemyDef,
-  StatName,
-  Stats,
-} from "./types";
+import type { ClassDef, CombatResult, Combatant, EnemyDef, EventoCombate, StatName, Stats } from "./types";
 
-const NOMBRES_STATS: StatName[] = [
-  "fuerza",
-  "destreza",
-  "inteligencia",
-  "vitalidad",
-  "suerte",
-];
+const NOMBRES_STATS: StatName[] = ["fuerza", "destreza", "inteligencia", "vitalidad", "suerte"];
 const MAX_TURNOS = 100;
-// ---------- Constantes de balance ----------
+
+// ---------- Constantes de balance (todas en un solo lugar) ----------
 const VIDA_BASE = 100;
 const VIDA_POR_VITALIDAD = 8;
 const DEFENSA_POR_VITALIDAD = 0.5;
 const MAGIA_IGNORA_DEFENSA = 0.5; // el daño mágico ignora esta fracción de la defensa
 
-// ---------- Aleatoriedad con semilla (misma semilla = misma pelea) ----------
 export type Rng = () => number;
 
 export function crearRng(semilla: number): Rng {
@@ -35,7 +22,6 @@ export function crearRng(semilla: number): Rng {
   };
 }
 
-// ---------- Crear combatientes ----------
 function statsEnNivel(base: Stats, crecimiento: Stats, nivel: number): Stats {
   const resultado = { ...base };
   for (const nombre of NOMBRES_STATS) {
@@ -72,99 +58,71 @@ export function crearEnemigo(def: EnemyDef): Combatant {
   };
 }
 
-// ---------- Fórmulas ----------
 export function vidaMaxima(c: Combatant): number {
   return VIDA_BASE + c.stats.vitalidad * VIDA_POR_VITALIDAD;
 }
 
 function calcularGolpe(atacante: Combatant, defensor: Combatant, rng: Rng) {
-  const ataque =
-    atacante.stats[atacante.statPrincipal] * 2 * atacante.multiplicadorDanio;
+  const ataque = atacante.stats[atacante.statPrincipal] * 2 * atacante.multiplicadorDanio;
 
   let defensa = defensor.stats.vitalidad * DEFENSA_POR_VITALIDAD;
   if (atacante.tipoDanio === "magico") defensa *= MAGIA_IGNORA_DEFENSA;
   const reduccion = 50 / (50 + defensa);
 
-  const variacion = 0.85 + rng() * 0.3; // ±15%
-  const probCritico = Math.min(
-    0.5,
-    0.05 + atacante.stats.suerte * 0.01 + atacante.stats.destreza * 0.005,
-  );
+  const variacion = 0.85 + rng() * 0.3;
+  const probCritico = Math.min(0.5, 0.05 + atacante.stats.suerte * 0.01 + atacante.stats.destreza * 0.005);
   const critico = rng() < probCritico;
 
-  const danio = Math.max(
-    1,
-    Math.round(ataque * reduccion * variacion * (critico ? 1.5 : 1)),
-  );
+  const danio = Math.max(1, Math.round(ataque * reduccion * variacion * (critico ? 1.5 : 1)));
   return { danio, critico };
 }
 
-// ---------- Combate automático ----------
-interface Participante {
-  c: Combatant;
-  vida: number;
-  vidaMax: number;
-  lado: "jugador" | "enemigo";
-}
+interface Participante { c: Combatant; vida: number; vidaMax: number; }
 
-export function simularCombate(
-  jugador: Combatant,
-  enemigo: Combatant,
-  rng: Rng,
-): CombatResult {
-  const j: Participante = {
-    c: jugador,
-    vida: vidaMaxima(jugador),
-    vidaMax: vidaMaxima(jugador),
-    lado: "jugador",
-  };
-  const e: Participante = {
-    c: enemigo,
-    vida: vidaMaxima(enemigo),
-    vidaMax: vidaMaxima(enemigo),
-    lado: "enemigo",
-  };
+export function simularCombate(jugador: Combatant, enemigo: Combatant, rng: Rng): CombatResult {
+  const j: Participante = { c: jugador, vida: vidaMaxima(jugador), vidaMax: vidaMaxima(jugador) };
+  const e: Participante = { c: enemigo, vida: vidaMaxima(enemigo), vidaMax: vidaMaxima(enemigo) };
 
-  // Quien tiene más destreza ataca primero (empate: el jugador)
   const orden = e.c.stats.destreza > j.c.stats.destreza ? [e, j] : [j, e];
+  const log: string[] = [`${j.c.nombre} (nv ${j.c.nivel}, ${j.vida} vida) vs ${e.c.nombre} (nv ${e.c.nivel}, ${e.vida} vida)`];
 
-  const log: string[] = [
-    `${j.c.nombre} (nv ${j.c.nivel}, ${j.vida} vida) vs ${e.c.nombre} (nv ${e.c.nivel}, ${e.vida} vida)`,
-  ];
-
+  const eventos: EventoCombate[] = [];
   let turno = 0;
   while (turno < MAX_TURNOS && j.vida > 0 && e.vida > 0) {
     turno++;
     for (const atacante of orden) {
       const defensor = atacante === j ? e : j;
       if (atacante.vida <= 0 || defensor.vida <= 0) break;
-
       const golpe = calcularGolpe(atacante.c, defensor.c, rng);
       defensor.vida -= golpe.danio;
-      log.push(
-        `T${turno}: ${atacante.c.nombre} golpea a ${defensor.c.nombre} por ${golpe.danio}${golpe.critico ? " (¡CRÍTICO!)" : ""} → ${Math.max(0, defensor.vida)}/${defensor.vidaMax}`,
-      );
-
+      log.push(`T${turno}: ${atacante.c.nombre} golpea a ${defensor.c.nombre} por ${golpe.danio}${golpe.critico ? " (¡CRÍTICO!)" : ""} → ${Math.max(0, defensor.vida)}/${defensor.vidaMax}`);
+      let reflejado = 0;
       if (defensor.c.reflejo > 0 && defensor.vida > 0) {
-        const reflejado = Math.max(1, Math.round(golpe.danio * defensor.c.reflejo));
+        reflejado = Math.max(1, Math.round(golpe.danio * defensor.c.reflejo));
         atacante.vida -= reflejado;
-        log.push(
-          `   ${defensor.c.nombre} refleja ${reflejado} → ${Math.max(0, atacante.vida)}/${atacante.vidaMax}`,
-        );
+        log.push(`   ${defensor.c.nombre} refleja ${reflejado} → ${Math.max(0, atacante.vida)}/${atacante.vidaMax}`);
       }
+      eventos.push({
+        atacante: atacante === j ? "jugador" : "enemigo",
+        danio: golpe.danio,
+        critico: golpe.critico,
+        reflejo: reflejado,
+        vidaJugador: Math.max(0, j.vida),
+        vidaEnemigo: Math.max(0, e.vida),
+      });
     }
   }
 
-  // Si se acaban los turnos, gana quien tenga más % de vida
   const ganador: "jugador" | "enemigo" =
     j.vida <= 0 ? "enemigo" : e.vida <= 0 ? "jugador" : j.vida / j.vidaMax >= e.vida / e.vidaMax ? "jugador" : "enemigo";
-
   log.push(ganador === "jugador" ? `¡Gana ${j.c.nombre}!` : `Gana ${e.c.nombre}...`);
-
   return {
     ganador,
     turnos: turno,
     log,
     vidaRestanteJugador: Math.max(0, j.vida),
+    vidaMaxJugador: j.vidaMax,
+    vidaMaxEnemigo: e.vida === undefined ? 0 : e.vidaMax,
+    eventos,
   };
 }
