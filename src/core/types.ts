@@ -49,3 +49,16 @@ export interface CombatResult {
   log: string[];
   vidaRestanteJugador: number;
 }
+
+// ---------- Loot ----------
+export type Slot = "arma" | "armadura" | "casco" | "accesorio";
+export type Rareza = "comun" | "poco_comun" | "raro" | "epico" | "legendario";
+export type TipoArma = "espada" | "arco" | "baston" | "maza";
+
+export interface Item {
+  nombre: string;
+  slot: Slot;
+  rareza: Rareza;
+  nivelItem: number;
+  bonos: Stats;
+}

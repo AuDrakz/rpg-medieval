@@ -44,11 +44,15 @@ function statsEnNivel(base: Stats, crecimiento: Stats, nivel: number): Stats {
   return resultado;
 }
 
-export function crearJugador(clase: ClassDef, nivel: number): Combatant {
+export function crearJugador(clase: ClassDef, nivel: number, bonos?: Stats): Combatant {
+  const stats = statsEnNivel(clase.statsBase, clase.crecimientoPorNivel, nivel);
+  if (bonos) {
+    for (const nombre of NOMBRES_STATS) stats[nombre] += bonos[nombre];
+  }
   return {
     nombre: clase.nombre,
     nivel,
-    stats: statsEnNivel(clase.statsBase, clase.crecimientoPorNivel, nivel),
+    stats,
     statPrincipal: clase.statPrincipal,
     tipoDanio: clase.tipoDanio,
     multiplicadorDanio: clase.multiplicadorDanio,
