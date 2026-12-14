@@ -60,6 +60,32 @@ button:hover { border-color: var(--oro); }
 
 /* ---------- Juego ---------- */
 .juego { position: relative; display: grid; gap: 12px; }
+.panel-decision { display: grid; gap: 14px; padding: 16px; background: linear-gradient(135deg, #2b2118, #211a16); border: 1px solid #b8873e; border-radius: 12px; box-shadow: inset 0 1px #ffffff0a; }
+.panel-decision[hidden] { display: none; }
+.decision-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.decision-cabecera h2 { margin: 0; color: var(--oro); font-size: 20px; }
+.decision-cabecera p { margin: 3px 0 0; color: var(--suave); }
+.decision-valor { display: grid; gap: 2px; min-width: 180px; text-align: right; }
+.decision-valor span, .decision-datos span { color: var(--suave); font-size: 12px; }
+.decision-valor strong { color: #ffd477; font-size: 21px; }
+.decision-datos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.decision-datos > div { display: grid; gap: 3px; padding: 9px 11px; background: #100d0b88; border: 1px solid var(--borde); border-radius: 8px; }
+.decision-datos strong { font-size: 15px; }
+.decision-detalle { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; }
+.decision-botin, .decision-consecuencias { padding: 11px 13px; background: #100d0b66; border: 1px solid var(--borde); border-radius: 8px; }
+.decision-detalle h3 { margin: 0 0 6px; color: var(--oro); font-size: 14px; }
+.decision-botin p, .decision-consecuencias p { margin: 4px 0; font-size: 13px; }
+.decision-botin ul { display: grid; gap: 4px; margin: 7px 0 0; padding-left: 20px; font-size: 13px; }
+.decision-botin li::marker { color: var(--oro); }
+.decision-botin .decision-sin-items { color: var(--suave); }
+.decision-consecuencias p { padding-left: 9px; border-left: 3px solid #c55a4e; }
+.decision-consecuencias p + p { border-left-color: #6caa73; }
+.decision-mercader { display: grid; grid-template-columns: minmax(180px, 1fr) repeat(auto-fit, minmax(220px, auto)); align-items: center; gap: 8px; padding: 11px 13px; background: #100d0b66; border: 1px solid #8d7044; border-radius: 8px; }
+.decision-mercader[hidden] { display: none; }
+.decision-mercader h3 { margin: 0; color: var(--oro); font-size: 14px; }
+.decision-mercader p { margin: 0; color: var(--suave); font-size: 12px; }
+.decision-mercader button { font-size: 12px; }
+.decision-mercader button:disabled { opacity: .5; cursor: not-allowed; }
 .panel-pueblo { background: var(--panel); border: 1px solid var(--oro); border-radius: 10px; padding: 12px 16px; }
 .panel-pueblo h2 { margin: 0 0 4px; color: var(--oro); font-size: 18px; }
 .tienda-campamento { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--borde); }
@@ -122,6 +148,7 @@ button:hover { border-color: var(--oro); }
 
 .controles { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); width: min(960px, calc(100% - 24px)); display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; background: rgba(20, 17, 15, .96); border: 1px solid var(--borde); border-radius: 12px; padding: 10px; z-index: 20; box-shadow: 0 6px 24px #0009; backdrop-filter: blur(8px); }
 .controles #btn-continuar { background: var(--oro); color: #1a1208; font-weight: 800; border: 0; }
+.controles #btn-retirarse { background: #294b34; border-color: #4d8058; color: #d7f6dc; font-weight: 700; }
 .controles #btn-velocidad { min-width: 112px; }
 .controles button[hidden] { display: none; }
 .inventario-overlay { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 18px; background: #090706d9; }
@@ -188,6 +215,11 @@ button:hover { border-color: var(--oro); }
 
 /* ---------- Pantallas angostas (celular) ---------- */
 @media (max-width: 720px) {
+  .panel-decision { padding: 12px; }
+  .decision-cabecera { align-items: flex-start; }
+  .decision-valor { text-align: left; }
+  .decision-datos { grid-template-columns: 1fr; }
+  .decision-detalle { grid-template-columns: 1fr; }
   .campo { grid-template-columns: 1fr; }
   .vs { text-align: center; }
   .registro { height: 170px; }

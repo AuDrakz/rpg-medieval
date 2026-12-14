@@ -1,5 +1,5 @@
 import type { ClassDef, EnemyDef, Item, Stats } from "../core/types";
-import { continuarExpedicion, crearAventura, iniciarExpedicion, perderExpedicion, retirarseExpedicion, siguientePelea } from "../core/aventura";
+import { continuarExpedicion, crearAventura, iniciarExpedicion, perderExpedicion, protegerBotinConMercader, precioProteccionMercader, retirarseExpedicion, siguientePelea } from "../core/aventura";
 import type { Aventura, ResultadoPelea } from "../core/aventura";
 import { borrarPartida, guardarPartida } from "../core/guardado";
 import { crearEnemigo, crearJugador, crearRng, vidaMaxima } from "../core/combat";
@@ -33,6 +33,31 @@ const PLANTILLA = `
     </div>
     <div class="contadores"><span id="c-peleas"></span><span id="c-derrotas"></span><span id="c-riesgo"></span></div>
   </header>
+
+  <section id="panel-decision" class="panel-decision" hidden aria-labelledby="decision-titulo">
+    <div class="decision-cabecera">
+      <div><h2 id="decision-titulo">Decisión de expedición</h2><p>Elige cuánto más quieres arriesgar antes de continuar.</p></div>
+      <div class="decision-valor"><span>Valor estimado en riesgo</span><strong id="decision-valor-total"></strong></div>
+    </div>
+    <div class="decision-datos">
+      <div><span>Sala actual</span><strong id="decision-sala"></strong></div>
+      <div><span>Vida</span><strong id="decision-vida"></strong></div>
+      <div><span>Pociones disponibles</span><strong id="decision-pociones"></strong></div>
+    </div>
+    <div class="decision-detalle">
+      <div class="decision-botin">
+        <h3>En riesgo</h3>
+        <p id="decision-oro"></p>
+        <ul id="decision-items"></ul>
+      </div>
+      <div class="decision-consecuencias">
+        <h3>Consecuencias</h3>
+        <p id="decision-muerte"></p>
+        <p id="decision-retirada"></p>
+      </div>
+    </div>
+    <div id="decision-mercader" class="decision-mercader" hidden></div>
+  </section>
 
   <section id="panel-pueblo" class="panel-pueblo" hidden>
     <h2>🏕 Campamento</h2>
@@ -158,6 +183,86 @@ export function iniciarJuego(root: HTMLElement, opciones: OpcionesJuego): void {
     $("registro").scrollTop = $("registro").scrollHeight;
   }
 
+  function itemsEnRiesgo(): Item[] {
+    const equipoEnRiesgo = av.slotsEquipoEnRiesgo.flatMap((slot) => {
+      const item = av.heroe.equipo[slot];
+      return item ? [item] : [];
+    });
+    return [...av.botinEnRiesgo, ...equipoEnRiesgo];
+  }
+
+  function valorEstimadoItem(item: Item): number {
+    return Math.max(1, item.nivelItem * 4);
+  }
+
+  function pintarDecision(): void {
+    const panel = $("panel-decision");
+    panel.hidden = !av.expedicionActiva || !av.decisionPendiente;
+    if (panel.hidden) return;
+
+    const maxVida = vidaMaxActual();
+    const vidaVisible = Math.min(maxVida, av.vidaActual);
+    const items = itemsEnRiesgo();
+    const valorItems = items.reduce((total, item) => total + valorEstimadoItem(item), 0);
+    const cantidadItems = items.length;
+    $("decision-valor-total").textContent = `${av.oroEnRiesgo + valorItems} oro aprox.`;
+    $("decision-sala").textContent = `${av.etapa} de ${enemigos.length}`;
+    $("decision-vida").textContent = `${Math.round(vidaVisible)} / ${maxVida} (${Math.round((vidaVisible / maxVida) * 100)}%)`;
+    $("decision-pociones").textContent = String(av.heroe.pociones);
+    $("decision-oro").textContent = `Oro de la expedición: ${av.oroEnRiesgo} oro`;
+
+    const lista = $("decision-items");
+    lista.replaceChildren();
+    if (items.length === 0) {
+      const vacio = document.createElement("li");
+      vacio.textContent = "Todavía no hay objetos en riesgo.";
+      vacio.className = "decision-sin-items";
+      lista.append(vacio);
+    } else {
+      for (const item of items) {
+        const fila = document.createElement("li");
+        fila.textContent = `${item.nombre} · venta estimada: ${valorEstimadoItem(item)} oro`;
+        lista.append(fila);
+      }
+    }
+
+    $("decision-muerte").textContent = `Si mueres, pierdes ${av.oroEnRiesgo} oro y ${cantidadItems} ${cantidadItems === 1 ? "objeto" : "objetos"} en riesgo. Conservas tu XP y el equipo protegido que llevabas al entrar.`;
+    $("decision-retirada").textContent = `Si te retiras, aseguras el oro y los ${cantidadItems} ${cantidadItems === 1 ? "objeto" : "objetos"} de esta lista. La XP se conserva en ambos casos.`;
+    $("btn-continuar").textContent = `Continuar a sala ${av.etapa + 1} · arriesgarlo todo`;
+    $("btn-retirarse").textContent = "Retirarse · asegurar oro y objetos";
+    const mercader = $("decision-mercader");
+    mercader.replaceChildren();
+    mercader.hidden = !av.salasMercader.includes(av.etapa) || av.mercaderUsado;
+    if (!mercader.hidden) {
+      const titulo = document.createElement("h3");
+      titulo.textContent = "Mercader ambulante";
+      mercader.append(titulo);
+      const descripcion = document.createElement("p");
+      descripcion.textContent = "Puedes proteger un objeto del botín de esta expedición. El precio es el 25% de su valor de venta; el oro pagado también se descuenta de lo que asegurarías al retirarte.";
+      mercader.append(descripcion);
+      if (av.botinEnRiesgo.length === 0) {
+        const vacio = document.createElement("p");
+        vacio.textContent = "No tienes objetos de botín disponibles para proteger.";
+        mercader.append(vacio);
+      } else {
+        av.botinEnRiesgo.forEach((item, index) => {
+          const precio = precioProteccionMercader(item);
+          const boton = document.createElement("button");
+          boton.type = "button";
+          boton.dataset.mercader = String(index);
+          boton.disabled = av.oroEnRiesgo < precio;
+          boton.textContent = `Proteger ${item.nombre} · ${precio} oro (${valorEstimadoItem(item)} de venta)`;
+          mercader.append(boton);
+        });
+        if (av.oroEnRiesgo === 0) {
+          const sinOro = document.createElement("p");
+          sinOro.textContent = "No hay oro de la expedición para pagar.";
+          mercader.append(sinOro);
+        }
+      }
+    }
+  }
+
   // ---------- Pintar pantalla ----------
   function pintarEncabezado(): void {
     $("etapa-texto").textContent = av.expedicionActiva ? `Mazmorra · Sala ${av.etapa} de ${enemigos.length}` : "Campamento · expedición no iniciada";
@@ -166,7 +271,8 @@ export function iniciarJuego(root: HTMLElement, opciones: OpcionesJuego): void {
     $("etapa-victorias").textContent = av.expedicionActiva ? `${salasCompletadas}/${enemigos.length} salas superadas` : `Próxima expedición: sala ${av.salaDesbloqueada} de ${enemigos.length}`;
     $("c-peleas").textContent = `⚔ ${av.peleas} peleas`;
     $("c-derrotas").textContent = `☠ ${av.derrotas} derrotas`;
-    $("c-riesgo").textContent = av.expedicionActiva ? `🪙 ${av.oroEnRiesgo} · 🎁 ${av.botinEnRiesgo.length} en riesgo` : "";
+    $("c-riesgo").textContent = av.expedicionActiva ? `🪙 ${av.oroEnRiesgo} · 🎁 ${itemsEnRiesgo().length} en riesgo` : "";
+    pintarDecision();
   }
 
   function vidaMaxActual(): number {
@@ -242,6 +348,7 @@ export function iniciarJuego(root: HTMLElement, opciones: OpcionesJuego): void {
       return `<div class="slot r-${item.rareza}"><span class="slot-nombre">${ICONO_SLOT[slot]} ${NOMBRE_SLOT[slot]}</span><span class="slot-item">${item.nombre}</span><span class="slot-bonos">${bonosTxt}</span></div>`;
     }).join("");
     pintarGestion();
+    pintarDecision();
   }
 
   function pintarGestion(): void {
@@ -381,7 +488,7 @@ export function iniciarJuego(root: HTMLElement, opciones: OpcionesJuego): void {
     }
 
     guardarPartida(av);
-    $("btn-continuar").textContent = `Seguir a la sala ${av.etapa + 1}`;
+    $("btn-continuar").textContent = `Continuar a sala ${av.etapa + 1} · arriesgarlo todo`;
     $<HTMLButtonElement>("btn-continuar").disabled = false;
     $<HTMLButtonElement>("btn-retirarse").hidden = false;
   }
@@ -400,7 +507,7 @@ export function iniciarJuego(root: HTMLElement, opciones: OpcionesJuego): void {
       }
       if (av.decisionPendiente) {
         mostrarMazmorra();
-        $("btn-continuar").textContent = `Seguir a la sala ${av.etapa + 1}`;
+        $("btn-continuar").textContent = `Continuar a sala ${av.etapa + 1} · arriesgarlo todo`;
         $<HTMLButtonElement>("btn-continuar").disabled = false;
         $<HTMLButtonElement>("btn-retirarse").hidden = false;
         $<HTMLButtonElement>("btn-pocion").hidden = av.heroe.pociones < 1;
@@ -490,6 +597,15 @@ export function iniciarJuego(root: HTMLElement, opciones: OpcionesJuego): void {
     if (!av.slotsEquipoEnRiesgo.includes(nuevo.slot)) av.slotsEquipoEnRiesgo.push(nuevo.slot);
     log(`Equipaste ${nuevo.nombre}; queda en riesgo hasta que asegures la expedición.`, "l-etapa");
     pintarHeroe(); guardarPartida(av);
+  });
+  $("decision-mercader").addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-mercader]");
+    if (!button || !av.decisionPendiente) return;
+    const compra = protegerBotinConMercader(av, Number(button.dataset.mercader));
+    if (!compra) return;
+    log(`🤝 Protegiste ${compra.item.nombre} por ${compra.coste} de oro de la expedición.`, "l-etapa");
+    guardarPartida(av);
+    pintarHeroe(); pintarEncabezado();
   });
   $("equipo-detalle").addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-unequip], [data-unequip-risk]");
