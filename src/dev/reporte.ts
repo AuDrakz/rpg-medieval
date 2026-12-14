@@ -3,7 +3,7 @@ import classesJson from "../data/classes.json";
 import enemiesJson from "../data/enemies.json";
 import type { ClassDef, EnemyDef } from "../core/types";
 import { crearEnemigo, crearJugador, crearRng, simularCombate, vidaMaxima } from "../core/combat";
-import { continuarExpedicion, crearAventura, iniciarExpedicion, perderExpedicion, retirarseExpedicion, siguientePelea } from "../core/aventura";
+import { continuarExpedicion, crearAventura, iniciarExpedicion, perderExpedicion, protegerBotinConMercader, retirarseExpedicion, siguientePelea } from "../core/aventura";
 import { bonosDeEquipo } from "../core/loot";
 
 const clases = classesJson as unknown as ClassDef[];
@@ -35,6 +35,18 @@ interface ResultadoPolitica {
   alijosVistos: number;
   expediciones: number;
   valorNeto: number;
+}
+
+interface ResultadoPoliticaMercader {
+  nombre: string;
+  clase: ClassDef;
+  oroAsegurado: number;
+  itemsAsegurados: number;
+  xpGanada: number;
+  muertes: number;
+  valorNeto: number;
+  protecciones: number;
+  expediciones: number;
 }
 
 const POLITICAS_EXPEDICION: PoliticaExpedicion[] = [
@@ -169,6 +181,109 @@ function simularPolitica(clase: ClassDef, politica: PoliticaExpedicion): Resulta
   };
 }
 
+function simularPoliticaMercader(clase: ClassDef, politica: "nunca" | "siempre" | "seguir"): ResultadoPoliticaMercader {
+  let oroAsegurado = 0;
+  let itemsAsegurados = 0;
+  let xpGanada = 0;
+  let muertes = 0;
+  let valorNetoItems = 0;
+  let protecciones = 0;
+  const totalExpediciones = CAMPANIAS_POR_POLITICA * EXPEDICIONES_POR_CAMPANIA;
+
+  for (let campania = 0; campania < CAMPANIAS_POR_POLITICA; campania++) {
+    const av = crearAventura(clase);
+    for (let indice = 0; indice < EXPEDICIONES_POR_CAMPANIA; indice++) {
+      const semilla = semillaExpedicion(campania, indice);
+      iniciarExpedicion(av, vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados)), enemigos, semilla);
+      let objetoProtegido: (typeof av.botinEnRiesgo)[number] | null = null;
+      let expedicionTerminada = false;
+
+      while (av.expedicionActiva && !expedicionTerminada && av.peleas < MAX_PELEAS) {
+        const resultado = siguientePelea(av, enemigos, crearRng(av.semillaPelea));
+        xpGanada += resultado.xpGanada;
+        if (resultado.murio) {
+          muertes++;
+          perderExpedicion(av, vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados)));
+          if (objetoProtegido) {
+            itemsAsegurados++;
+            valorNetoItems += valorVenta(objetoProtegido);
+          }
+          expedicionTerminada = true;
+          continue;
+        }
+
+        const maxVida = vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados));
+        const debeRetirarse = av.vidaActual / maxVida <= 0.5 || av.etapa >= enemigos.length;
+        const debeProteger = politica === "siempre" || (politica === "seguir" && !debeRetirarse);
+        if (debeProteger && !av.mercaderUsado && av.salasMercader.includes(av.etapa) && av.botinEnRiesgo.length > 0) {
+          const indiceMejor = av.botinEnRiesgo.reduce((mejor, item, actual, lista) =>
+            valorVenta(item) > valorVenta(lista[mejor]) ? actual : mejor, 0);
+          const compra = protegerBotinConMercader(av, indiceMejor);
+          if (compra) {
+            objetoProtegido = compra.item;
+            protecciones++;
+          }
+        }
+
+        if (debeRetirarse) {
+          const valorBotin = av.botinEnRiesgo.reduce((total, item) => total + valorVenta(item), 0);
+          const itemsEquipadosEnRiesgo = av.slotsEquipoEnRiesgo
+            .map((slot) => av.heroe.equipo[slot])
+            .filter((item) => item !== undefined);
+          const valorEquipoEnRiesgo = itemsEquipadosEnRiesgo.reduce((total, item) => total + valorVenta(item), 0);
+          const asegurado = retirarseExpedicion(av, maxVida);
+          oroAsegurado += asegurado.oroAsegurado;
+          itemsAsegurados += asegurado.objetosAsegurados + (objetoProtegido ? 1 : 0);
+          valorNetoItems += valorBotin + valorEquipoEnRiesgo + (objetoProtegido ? valorVenta(objetoProtegido) : 0);
+          expedicionTerminada = true;
+        } else {
+          continuarExpedicion(av, maxVida);
+        }
+      }
+    }
+  }
+
+  return {
+    nombre: politica === "nunca" ? "Nunca proteger"
+      : politica === "siempre" ? "Proteger siempre el más valioso si hay oro"
+      : "Proteger solo si seguirá avanzando",
+    clase,
+    oroAsegurado: oroAsegurado / totalExpediciones,
+    itemsAsegurados: itemsAsegurados / totalExpediciones,
+    xpGanada: xpGanada / totalExpediciones,
+    muertes: muertes / totalExpediciones,
+    valorNeto: (oroAsegurado + valorNetoItems) / totalExpediciones,
+    protecciones: protecciones / totalExpediciones,
+    expediciones: totalExpediciones,
+  };
+}
+
+function construirReporteMercader(): string[] {
+  const politicas = ["nunca", "siempre", "seguir"] as const;
+  const resultados = clases.flatMap((clase) => politicas.map((politica) => simularPoliticaMercader(clase, politica)));
+  const filas = [
+    "",
+    `=== MERCADER AMBULANTE (${CAMPANIAS_POR_POLITICA} campañas × ${EXPEDICIONES_POR_CAMPANIA} expediciones; mismas semillas) ===`,
+    "Comparación aislada: las tres políticas usan retirada al 50% de vida, sin pociones; el objeto más valioso se intenta proteger cuando la política lo permite y hay oro suficiente.",
+    "Valor neto: oro asegurado tras el pago + objetos asegurados a su precio de venta. Muertes: % expediciones. Protecciones: objetos protegidos por expedición.",
+    "Clase".padEnd(10) + "Política".padEnd(45) + "Oro".padStart(9) + "Objetos".padStart(10) + "XP".padStart(10) + "Muertes".padStart(10) + "Protecc.".padStart(10) + "Valor neto".padStart(13),
+  ];
+  for (const clase of clases) {
+    for (const resultado of resultados.filter((fila) => fila.clase.id === clase.id)) {
+      filas.push(
+        clase.nombre.padEnd(10) + resultado.nombre.padEnd(45)
+          + resultado.oroAsegurado.toFixed(1).padStart(9)
+          + resultado.itemsAsegurados.toFixed(2).padStart(10)
+          + resultado.xpGanada.toFixed(1).padStart(10)
+          + `${(resultado.muertes * 100).toFixed(1)}%`.padStart(10)
+          + resultado.protecciones.toFixed(2).padStart(10)
+          + resultado.valorNeto.toFixed(1).padStart(13),
+      );
+    }
+  }
+  return filas;
+}
+
 function construirReportePoliticas(): string[] {
   const resultados = clases.flatMap((clase) => POLITICAS_EXPEDICION.map((politica) => simularPolitica(clase, politica)));
   const filas = [
@@ -280,6 +395,6 @@ export function construirReporte(): string {
     );
   }
 
-  lineas.push(...construirReportePoliticas());
+  lineas.push(...construirReportePoliticas(), ...construirReporteMercader());
   return lineas.join("\n");
 }
