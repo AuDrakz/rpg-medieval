@@ -49,6 +49,14 @@ interface ResultadoSimulacion {
   politica: Politica;
   campañas: MetricaCampaña[];
   salasPorCampaña: number[][];
+  progresionPorCampaña: ResumenExpedicion[][];
+}
+
+interface ResumenExpedicion {
+  nivelInicio: number;
+  nivelFinal: number;
+  murio: boolean;
+  sala: number;
 }
 
 interface EstadisticaSala {
@@ -192,6 +200,7 @@ function nuevoAcumulador(): MetricaCampaña {
 function simularExpediciones(clase: ClassDef, nivelInicial: number, equipo: ModoEquipo, politica: Politica): ResultadoSimulacion {
   const campañas: MetricaCampaña[] = [];
   const salasPorCampaña: number[][] = [];
+  const progresionPorCampaña: ResumenExpedicion[][] = [];
   const precio = politica.precioPocion ?? POCION_PRECIO;
   const cura = politica.curaPocion ?? CURA_BASE;
 
@@ -200,6 +209,7 @@ function simularExpediciones(clase: ClassDef, nivelInicial: number, equipo: Modo
     prepararHeroe(av, nivelInicial, equipo);
     const metricas = nuevoAcumulador();
     const salasIndividuales: number[] = [];
+    const progresionIndividual: ResumenExpedicion[] = [];
 
     for (let indice = 0; indice < EXPEDICIONES_POR_CAMPAÑA; indice++) {
       const nivelInicioExpedicion = av.heroe.nivel;
@@ -219,6 +229,7 @@ function simularExpediciones(clase: ClassDef, nivelInicial: number, equipo: Modo
       const vidaMaxInicio = vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados));
       iniciarExpedicion(av, vidaMaxInicio, ENEMIGOS, semillaExpedicion(campania, indice));
       let finalizada = false;
+      let murioExpedicion = false;
       let salaUltima = 0;
       let salasGanadas = 0;
       let botinAsegurado = 0;
@@ -232,6 +243,7 @@ function simularExpediciones(clase: ClassDef, nivelInicial: number, equipo: Modo
 
         if (resultado.murio) {
           metricas.muertes++;
+          murioExpedicion = true;
           perderExpedicion(av, vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados)));
           finalizada = true;
           continue;
@@ -282,12 +294,14 @@ function simularExpediciones(clase: ClassDef, nivelInicial: number, equipo: Modo
       metricas.salasGanadas += salasGanadas;
       metricas.nivelesGanados += av.heroe.nivel - nivelInicioExpedicion;
       salasIndividuales.push(salaUltima);
+      progresionIndividual.push({ nivelInicio: nivelInicioExpedicion, nivelFinal: av.heroe.nivel, murio: murioExpedicion, sala: salaUltima });
     }
     campañas.push(metricas);
     salasPorCampaña.push(salasIndividuales);
+    progresionPorCampaña.push(progresionIndividual);
   }
 
-  return { clase, nivelInicial, equipo, politica, campañas, salasPorCampaña };
+  return { clase, nivelInicial, equipo, politica, campañas, salasPorCampaña, progresionPorCampaña };
 }
 
 function simularNivelFijo(clase: ClassDef, nivel: number, equipo: ModoEquipo): { salas: EstadisticaSala[]; total: number } {
@@ -495,6 +509,33 @@ function reporteBarrido(resultados: Map<string, ResultadoSimulacion>): string[] 
   return filas;
 }
 
+function reporteProgresionCampania(resultados: Map<string, ResultadoSimulacion>): string[] {
+  const filas = [
+    "",
+    `=== PROGRESIÓN POR NÚMERO DE EXPEDICIÓN (${CAMPAÑAS} campañas de ${EXPEDICIONES_POR_CAMPAÑA}) ===`,
+    "Para aislar XP: mejor retirada por oro neto entre umbrales 20–70% y siempre avanzar, SIN pociones ni mercader. Equipo típico y build recomendada; el equipo se fija al inicio de cada campaña. Cada celda muestra nivel medio inicio→fin, % que muere y sala media alcanzada en esa expedición numerada.",
+    "Clase/nivel inicio/política".padEnd(33) + Array.from({ length: EXPEDICIONES_POR_CAMPAÑA }, (_, i) => `Exp ${i + 1}`.padStart(30)).join(" | "),
+  ];
+  for (const nivel of NIVELES) for (const clase of CLASES) {
+    const candidatos = [
+      resultados.get(claveBarrido(clase, nivel, 0, false))!,
+      ...UMBRalesAResultados(resultados, clase, nivel, false),
+    ];
+    const mejor = mejorResultado(candidatos);
+    const celdas = Array.from({ length: EXPEDICIONES_POR_CAMPAÑA }, (_, indice) => {
+      const expediciones = mejor.progresionPorCampaña.map((campania) => campania[indice]);
+      const nivelInicioMedio = media(expediciones.map((e) => e.nivelInicio));
+      const nivelFinalMedio = media(expediciones.map((e) => e.nivelFinal));
+      const muertes = media(expediciones.map((e) => Number(e.murio))) * 100;
+      const salaMedia = media(expediciones.map((e) => e.sala));
+      return `nv ${nivelInicioMedio.toFixed(1)}→${nivelFinalMedio.toFixed(1)} / ${muertes.toFixed(1)}% / S${salaMedia.toFixed(1)}`;
+    });
+    const etiquetaPolitica = mejor.politica.umbralRetirada === 0 ? "siempre avanza" : `retira <${mejor.politica.umbralRetirada}%`;
+    filas.push(`${clase.nombre.padEnd(10)} nv${String(nivel).padEnd(2)} ${etiquetaPolitica.padEnd(16)}` + celdas.map((celda) => celda.padEnd(30)).join(" | "));
+  }
+  return filas;
+}
+
 function informeRentabilidadPocion(resultados: Map<string, ResultadoSimulacion>): string[] {
   const filas = ["", "=== ECONOMÍA DE POCIONES: CAPACIDAD Y PUNTO DE EQUILIBRIO ===", "El coste se descuenta solo cuando se compra; el inventario se limita a 3. Precio y cura de equilibrio son estimaciones lineales basadas en las compras/usos observados, no un barrido dinámico; no modifican precios del juego. IC95 por campaña; ns = intervalo incluye cero."];
   for (const nivel of NIVELES) for (const clase of CLASES) {
@@ -546,6 +587,7 @@ export function construirReporteNiveles(): string {
     ...botinMedioPorSala(),
     ...tablaPocionesYMitigacion(),
     ...reporteBarrido(barrido),
+    ...reporteProgresionCampania(barrido),
     ...informeRentabilidadPocion(barrido),
   ].join("\n");
   return reporteNivelesCache;
