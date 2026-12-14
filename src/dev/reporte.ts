@@ -38,6 +38,7 @@ interface ResultadoPolitica {
 }
 
 interface ResultadoPoliticaMercader {
+  id: string;
   nombre: string;
   clase: ClassDef;
   oroAsegurado: number;
@@ -48,6 +49,8 @@ interface ResultadoPoliticaMercader {
   protecciones: number;
   expediciones: number;
 }
+
+type PoliticaMercader = "nunca" | "siempre" | "seguir" | "peligro-30" | "peligro-40" | "peligro-50";
 
 const POLITICAS_EXPEDICION: PoliticaExpedicion[] = [
   { id: "avanzar", nombre: "Avanzar siempre · sin pociones", retiradaVidaPct: null, retiradaTrasSala: null, usarPocionesBajoPct: null, usarFogata: true, usarAlijo: true },
@@ -181,7 +184,7 @@ function simularPolitica(clase: ClassDef, politica: PoliticaExpedicion): Resulta
   };
 }
 
-function simularPoliticaMercader(clase: ClassDef, politica: "nunca" | "siempre" | "seguir"): ResultadoPoliticaMercader {
+function simularPoliticaMercader(clase: ClassDef, politica: PoliticaMercader): ResultadoPoliticaMercader {
   let oroAsegurado = 0;
   let itemsAsegurados = 0;
   let xpGanada = 0;
@@ -213,8 +216,13 @@ function simularPoliticaMercader(clase: ClassDef, politica: "nunca" | "siempre" 
         }
 
         const maxVida = vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados));
-        const debeRetirarse = av.vidaActual / maxVida <= 0.5 || av.etapa >= enemigos.length;
-        const debeProteger = politica === "siempre" || (politica === "seguir" && !debeRetirarse);
+        const vidaPct = av.vidaActual / maxVida * 100;
+        const umbralRetirada = politica === "nunca" || politica === "siempre" || politica === "seguir" ? 50 : null;
+        const debeRetirarse = (umbralRetirada !== null && vidaPct <= umbralRetirada) || av.etapa >= enemigos.length;
+        const umbralPeligro = politica.startsWith("peligro-") ? Number(politica.slice("peligro-".length)) : null;
+        const debeProteger = politica === "siempre"
+          || (politica === "seguir" && !debeRetirarse)
+          || (umbralPeligro !== null && vidaPct < umbralPeligro && av.etapa < enemigos.length);
         if (debeProteger && !av.mercaderUsado && av.salasMercader.includes(av.etapa) && av.botinEnRiesgo.length > 0) {
           const indiceMejor = av.botinEnRiesgo.reduce((mejor, item, actual, lista) =>
             valorVenta(item) > valorVenta(lista[mejor]) ? actual : mejor, 0);
@@ -244,9 +252,11 @@ function simularPoliticaMercader(clase: ClassDef, politica: "nunca" | "siempre" 
   }
 
   return {
+    id: politica,
     nombre: politica === "nunca" ? "Nunca proteger"
       : politica === "siempre" ? "Proteger siempre el más valioso si hay oro"
-      : "Proteger solo si seguirá avanzando",
+      : politica === "seguir" ? "Proteger solo si seguirá avanzando"
+      : `Proteger bajo ${politica.slice("peligro-".length)}% de vida y seguir`,
     clase,
     oroAsegurado: oroAsegurado / totalExpediciones,
     itemsAsegurados: itemsAsegurados / totalExpediciones,
@@ -258,13 +268,13 @@ function simularPoliticaMercader(clase: ClassDef, politica: "nunca" | "siempre" 
   };
 }
 
-function construirReporteMercader(): string[] {
-  const politicas = ["nunca", "siempre", "seguir"] as const;
+function construirReporteDecisiones(): string[] {
+  const politicas: PoliticaMercader[] = ["nunca", "siempre", "seguir", "peligro-30", "peligro-40", "peligro-50"];
   const resultados = clases.flatMap((clase) => politicas.map((politica) => simularPoliticaMercader(clase, politica)));
   const filas = [
     "",
     `=== MERCADER AMBULANTE (${CAMPANIAS_POR_POLITICA} campañas × ${EXPEDICIONES_POR_CAMPANIA} expediciones; mismas semillas) ===`,
-    "Comparación aislada: las tres políticas usan retirada al 50% de vida, sin pociones; el objeto más valioso se intenta proteger cuando la política lo permite y hay oro suficiente.",
+    "Las políticas nunca/siempre/seguir usan retirada al 50% y no usan pociones. Las variantes bajo 30/40/50% siguen avanzando hasta morir o completar; protegen solo en una visita al mercader, bajo el umbral y con oro suficiente.",
     "Valor neto: oro asegurado tras el pago + objetos asegurados a su precio de venta. Muertes: % expediciones. Protecciones: objetos protegidos por expedición.",
     "Clase".padEnd(10) + "Política".padEnd(45) + "Oro".padStart(9) + "Objetos".padStart(10) + "XP".padStart(10) + "Muertes".padStart(10) + "Protecc.".padStart(10) + "Valor neto".padStart(13),
   ];
@@ -280,6 +290,111 @@ function construirReporteMercader(): string[] {
           + resultado.valorNeto.toFixed(1).padStart(13),
       );
     }
+  }
+
+  const politicasRetirada = POLITICAS_EXPEDICION.filter((politica) => ["avanzar", "sala-3", "sala-5", "sala-7"].includes(politica.id));
+  const resultadosRetirada = clases.flatMap((clase) => politicasRetirada.map((politica) => simularPolitica(clase, politica)));
+  filas.push(
+    "",
+    `=== AVANZAR O RETIRARSE POR SALA (${CAMPANIAS_POR_POLITICA} campañas × ${EXPEDICIONES_POR_CAMPANIA} expediciones; mismas semillas) ===`,
+    "Sin pociones; se usan los eventos existentes de fogata y alijo. Valor neto = oro y objetos asegurados a precio de venta.",
+    "Clase".padEnd(10) + "Política".padEnd(32) + "Muertes".padStart(10) + "Oro".padStart(10) + "Objetos".padStart(10) + "XP".padStart(10) + "Valor neto".padStart(13),
+  );
+  for (const clase of clases) {
+    for (const resultado of resultadosRetirada.filter((fila) => fila.clase.id === clase.id)) {
+      filas.push(
+        clase.nombre.padEnd(10) + resultado.politica.nombre.padEnd(32)
+          + `${(resultado.muertes * 100).toFixed(1)}%`.padStart(10)
+          + resultado.oroAsegurado.toFixed(1).padStart(10)
+          + resultado.itemsAsegurados.toFixed(2).padStart(10)
+          + resultado.xpGanada.toFixed(1).padStart(10)
+          + resultado.valorNeto.toFixed(1).padStart(13),
+      );
+    }
+  }
+
+  filas.push("", "Valor de la decisión por clase (rango = mejor − peor valor neto medio):");
+  for (const clase of clases) {
+    const mercaderClase = resultados.filter((fila) => fila.clase.id === clase.id);
+    const retiradaClase = resultadosRetirada.filter((fila) => fila.clase.id === clase.id);
+    const opciones = [
+      ...mercaderClase.map((fila) => ({ nombre: fila.nombre, valor: fila.valorNeto })),
+      ...retiradaClase.map((fila) => ({ nombre: fila.politica.nombre, valor: fila.valorNeto })),
+    ];
+    const mejor = opciones.reduce((a, b) => b.valor > a.valor ? b : a);
+    const peor = opciones.reduce((a, b) => b.valor < a.valor ? b : a);
+    const rutaRetirada50 = mercaderClase.filter((fila) => ["nunca", "siempre", "seguir"].includes(fila.id));
+    const baseAvance = retiradaClase.find((fila) => fila.politica.id === "avanzar")!;
+    const rutaAvance = [baseAvance.valorNeto, ...mercaderClase.filter((fila) => fila.id.startsWith("peligro-")).map((fila) => fila.valorNeto)];
+    const rangoRuta50 = Math.max(...rutaRetirada50.map((fila) => fila.valorNeto)) - Math.min(...rutaRetirada50.map((fila) => fila.valorNeto));
+    const rangoRutaAvance = Math.max(...rutaAvance) - Math.min(...rutaAvance);
+    filas.push(`${clase.nombre}: rango total ${ (mejor.valor - peor.valor).toFixed(1) } oro (${mejor.nombre}: ${mejor.valor.toFixed(1)}; ${peor.nombre}: ${peor.valor.toFixed(1)}) · rango mercader en ruta 50%: ${rangoRuta50.toFixed(1)} · en avance total: ${rangoRutaAvance.toFixed(1)}.`);
+  }
+
+  filas.push(...construirReporteBotinPorSala());
+  return filas;
+}
+
+function construirReporteBotinPorSala(): string[] {
+  const acumulados = clases.map((clase) => ({
+    clase,
+    salas: Array.from({ length: enemigos.length }, () => ({ clears: 0, oroSala: 0, objetosSala: 0, valorSala: 0, oroAcumulado: 0, objetosAcumulados: 0, valorAcumulado: 0 })),
+  }));
+  const totalExpediciones = CAMPANIAS_POR_POLITICA * EXPEDICIONES_POR_CAMPANIA;
+
+  for (const { clase, salas } of acumulados) {
+    for (let campania = 0; campania < CAMPANIAS_POR_POLITICA; campania++) {
+      const av = crearAventura(clase);
+      for (let indice = 0; indice < EXPEDICIONES_POR_CAMPANIA; indice++) {
+        iniciarExpedicion(av, vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados)), enemigos, semillaExpedicion(campania, indice));
+        while (av.expedicionActiva && av.peleas < MAX_PELEAS) {
+          const sala = av.etapa - 1;
+          const oroAntes = av.oroEnRiesgo;
+          const objetosAntes = av.botinEnRiesgo.length;
+          const valorAntes = av.botinEnRiesgo.reduce((total, item) => total + valorVenta(item), 0);
+          const resultado = siguientePelea(av, enemigos, crearRng(av.semillaPelea));
+          if (resultado.murio) {
+            perderExpedicion(av, vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados)));
+            break;
+          }
+          const statsSala = salas[sala];
+          const oroSala = av.oroEnRiesgo - oroAntes;
+          const objetosSala = av.botinEnRiesgo.length - objetosAntes;
+          const valorActual = av.botinEnRiesgo.reduce((total, item) => total + valorVenta(item), 0);
+          statsSala.clears++;
+          statsSala.oroSala += oroSala;
+          statsSala.objetosSala += objetosSala;
+          statsSala.valorSala += valorActual - valorAntes;
+          statsSala.oroAcumulado += av.oroEnRiesgo;
+          statsSala.objetosAcumulados += av.botinEnRiesgo.length;
+          statsSala.valorAcumulado += av.oroEnRiesgo + valorActual;
+          if (av.etapa >= enemigos.length) retirarseExpedicion(av, vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados)));
+          else continuarExpedicion(av, vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados)));
+        }
+      }
+    }
+  }
+
+  const filas = [
+    "",
+    `=== BOTÍN MEDIO POR SALA (${totalExpediciones} expediciones por clase; solo expediciones que ganan la sala) ===`,
+    "Oro sala incluye el alijo de sala 6. Valor de objeto = precio de venta. Riesgo acumulado es el promedio al llegar a la decisión tras esa victoria.",
+    "Clase".padEnd(10) + "Sala".padStart(6) + "Victorias".padStart(11) + "Oro +".padStart(9) + "Ítems +".padStart(10) + "Valor +".padStart(10) + "Oro riesgo".padStart(12) + "Ítems riesgo".padStart(14) + "Valor riesgo".padStart(14),
+  ];
+  for (const { clase, salas } of acumulados) {
+    salas.forEach((sala, indice) => {
+      if (sala.clears === 0) return;
+      filas.push(
+        clase.nombre.padEnd(10) + String(indice + 1).padStart(6)
+          + `${(sala.clears / totalExpediciones * 100).toFixed(1)}%`.padStart(11)
+          + (sala.oroSala / sala.clears).toFixed(1).padStart(9)
+          + (sala.objetosSala / sala.clears).toFixed(2).padStart(10)
+          + (sala.valorSala / sala.clears).toFixed(1).padStart(10)
+          + (sala.oroAcumulado / sala.clears).toFixed(1).padStart(12)
+          + (sala.objetosAcumulados / sala.clears).toFixed(2).padStart(14)
+          + (sala.valorAcumulado / sala.clears).toFixed(1).padStart(14),
+      );
+    });
   }
   return filas;
 }
@@ -395,6 +510,6 @@ export function construirReporte(): string {
     );
   }
 
-  lineas.push(...construirReportePoliticas(), ...construirReporteMercader());
+  lineas.push(...construirReportePoliticas(), ...construirReporteDecisiones());
   return lineas.join("\n");
 }
