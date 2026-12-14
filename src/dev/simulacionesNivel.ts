@@ -48,6 +48,7 @@ interface ResultadoSimulacion {
   equipo: ModoEquipo;
   politica: Politica;
   campañas: MetricaCampaña[];
+  salasPorCampaña: number[][];
 }
 
 interface EstadisticaSala {
@@ -175,12 +176,22 @@ function nivelesMedios(resultado: ResultadoSimulacion): number[] {
   return resultado.campañas.map((campania) => campania.nivelesGanados / EXPEDICIONES_POR_CAMPAÑA);
 }
 
+function percentil(valores: number[], proporcion: number): number {
+  const ordenados = [...valores].sort((a, b) => a - b);
+  return ordenados.length ? ordenados[Math.min(ordenados.length - 1, Math.ceil(proporcion * ordenados.length) - 1)] : 0;
+}
+
+function salasDeExpediciones(resultado: ResultadoSimulacion): number[] {
+  return resultado.salasPorCampaña.flat();
+}
+
 function nuevoAcumulador(): MetricaCampaña {
   return { neto: 0, bruto: 0, muertes: 0, salasAlcanzadas: 0, salasGanadas: 0, nivelesGanados: 0, pocionesCompradas: 0, pocionesUsadas: 0, visitasCampamento: 0, campamentosConOroParaPocion: 0, pocionesQuePodriaCostear: 0, objetosProtegidos: 0 };
 }
 
 function simularExpediciones(clase: ClassDef, nivelInicial: number, equipo: ModoEquipo, politica: Politica): ResultadoSimulacion {
   const campañas: MetricaCampaña[] = [];
+  const salasPorCampaña: number[][] = [];
   const precio = politica.precioPocion ?? POCION_PRECIO;
   const cura = politica.curaPocion ?? CURA_BASE;
 
@@ -188,6 +199,7 @@ function simularExpediciones(clase: ClassDef, nivelInicial: number, equipo: Modo
     const av = crearAventura(clase);
     prepararHeroe(av, nivelInicial, equipo);
     const metricas = nuevoAcumulador();
+    const salasIndividuales: number[] = [];
 
     for (let indice = 0; indice < EXPEDICIONES_POR_CAMPAÑA; indice++) {
       const nivelInicioExpedicion = av.heroe.nivel;
@@ -269,11 +281,13 @@ function simularExpediciones(clase: ClassDef, nivelInicial: number, equipo: Modo
       metricas.salasAlcanzadas += salaUltima;
       metricas.salasGanadas += salasGanadas;
       metricas.nivelesGanados += av.heroe.nivel - nivelInicioExpedicion;
+      salasIndividuales.push(salaUltima);
     }
     campañas.push(metricas);
+    salasPorCampaña.push(salasIndividuales);
   }
 
-  return { clase, nivelInicial, equipo, politica, campañas };
+  return { clase, nivelInicial, equipo, politica, campañas, salasPorCampaña };
 }
 
 function simularNivelFijo(clase: ClassDef, nivel: number, equipo: ModoEquipo): { salas: EstadisticaSala[]; total: number } {
@@ -406,6 +420,10 @@ function simularBarrido(): Map<string, ResultadoSimulacion> {
           resultados.set(id, simularExpediciones(clase, nivel, "típico", { umbralRetirada: umbral, usarPociones }));
         }
       }
+      for (const usarPociones of [false, true]) {
+        const id = `${clase.id}:${nivel}:0:${usarPociones}`;
+        resultados.set(id, simularExpediciones(clase, nivel, "típico", { umbralRetirada: 0, usarPociones }));
+      }
     }
   }
   return resultados;
@@ -449,13 +467,18 @@ function reporteBarrido(resultados: Map<string, ResultadoSimulacion>): string[] 
   filas.push("", "=== MEJOR POLÍTICA POR CLASE Y NIVEL INICIAL (equipo típico) ===");
   for (const nivel of NIVELES) {
     for (const clase of CLASES) {
-      const mejores = [false, true].map((usaPocion) => mejorResultado(
-        UMBRALES.map((umbral) => resultados.get(claveBarrido(clase, nivel, umbral, usaPocion))!),
-      ));
+      const mejores = [false, true].map((usaPocion) => mejorResultado([
+        resultados.get(claveBarrido(clase, nivel, 0, usaPocion))!,
+        ...UMBRalesAResultados(resultados, clase, nivel, usaPocion),
+      ]));
       const sin = mejores[0];
       const con = mejores[1];
       const deltas = compararCampañas(con, sin, "neto").map((valor) => valor / EXPEDICIONES_POR_CAMPAÑA);
-      filas.push(`${clase.nombre.padEnd(10)} inicio nv${String(nivel).padEnd(2)} sin=${media(valorNeto(sin)).toFixed(1)} oro/salida (<${sin.politica.umbralRetirada}%, ${media(nivelesMedios(sin)).toFixed(2)} niveles/salida) | con=${media(valorNeto(con)).toFixed(1)} oro/salida (<${con.politica.umbralRetirada}%, ${media(nivelesMedios(con)).toFixed(2)} niveles/salida) | Δ con−sin=${intervalo95(deltas).media.toFixed(1)} IC95 ${etiquetaIC(deltas)}`);
+      const deltaMuertes = compararCampañas(con, sin, "muertes").map((valor) => valor * 100 / EXPEDICIONES_POR_CAMPAÑA);
+      const deltaSalas = compararCampañas(con, sin, "salasAlcanzadas").map((valor) => valor / EXPEDICIONES_POR_CAMPAÑA);
+      const etiquetaRetirada = (r: ResultadoSimulacion) => r.politica.umbralRetirada === 0 ? "siempre avanza" : `<${r.politica.umbralRetirada}%`;
+      const avanzar = resultados.get(claveBarrido(clase, nivel, 0, false))!;
+      filas.push(`${clase.nombre.padEnd(10)} inicio nv${String(nivel).padEnd(2)} sin=${media(valorNeto(sin)).toFixed(1)} oro/salida (${etiquetaRetirada(sin)}, muertes ${etiquetaMedia(porcentajeMuerte(sin), 100)}%, salas media/med/P90 ${etiquetaMedia(salasMedias(sin))}/${percentil(salasDeExpediciones(sin), 0.5)}/${percentil(salasDeExpediciones(sin), 0.9)}, ${media(nivelesMedios(sin)).toFixed(2)} niv/salida) | con=${media(valorNeto(con)).toFixed(1)} oro/salida (${etiquetaRetirada(con)}, muertes ${etiquetaMedia(porcentajeMuerte(con), 100)}%, salas media/med/P90 ${etiquetaMedia(salasMedias(con))}/${percentil(salasDeExpediciones(con), 0.5)}/${percentil(salasDeExpediciones(con), 0.9)}, ${media(nivelesMedios(con)).toFixed(2)} niv/salida) | siempre avanzar sin pociones=${etiquetaMedia(porcentajeMuerte(avanzar), 100)}% muertes, ${etiquetaMedia(salasMedias(avanzar))} salas | Δ neto=${intervalo95(deltas).media.toFixed(1)} IC95 ${etiquetaIC(deltas)}; Δ muertes=${intervalo95(deltaMuertes).media.toFixed(1)} pp IC95 ${etiquetaIC(deltaMuertes)}; Δ salas=${intervalo95(deltaSalas).media.toFixed(2)} IC95 ${etiquetaIC(deltaSalas)}`);
     }
   }
 
@@ -465,7 +488,9 @@ function reporteBarrido(resultados: Map<string, ResultadoSimulacion>): string[] 
     const base = simularExpediciones(clase, nivel, "típico", { umbralRetirada: retirada, usarPociones: true });
     const mercader = simularExpediciones(clase, nivel, "típico", { umbralRetirada: retirada, usarPociones: true, mercader: { retirada, hasta: retirada + margen } });
     const delta = compararCampañas(mercader, base, "neto").map((valor) => valor / EXPEDICIONES_POR_CAMPAÑA);
-    filas.push(`${clase.nombre.padEnd(10)} inicio nv${nivel} R${retirada}/P${retirada + margen}: nunca=${media(valorNeto(base)).toFixed(1)} oro/salida; mercader=${media(valorNeto(mercader)).toFixed(1)}; Δ=${intervalo95(delta).media.toFixed(1)} IC95 ${etiquetaIC(delta)}; niveles ganados/salida=${media(nivelesMedios(mercader)).toFixed(2)}`);
+    const deltaMuertes = compararCampañas(mercader, base, "muertes").map((valor) => valor * 100 / EXPEDICIONES_POR_CAMPAÑA);
+    const deltaSalas = compararCampañas(mercader, base, "salasAlcanzadas").map((valor) => valor / EXPEDICIONES_POR_CAMPAÑA);
+    filas.push(`${clase.nombre.padEnd(10)} inicio nv${nivel} R${retirada}/P${retirada + margen}: nunca=${media(valorNeto(base)).toFixed(1)} oro/salida; mercader=${media(valorNeto(mercader)).toFixed(1)}; Δ neto=${intervalo95(delta).media.toFixed(1)} IC95 ${etiquetaIC(delta)}; Δ muertes=${intervalo95(deltaMuertes).media.toFixed(1)} pp IC95 ${etiquetaIC(deltaMuertes)}; Δ salas=${intervalo95(deltaSalas).media.toFixed(2)} IC95 ${etiquetaIC(deltaSalas)}; niveles ganados/salida=${media(nivelesMedios(mercader)).toFixed(2)}`);
   }
   return filas;
 }
@@ -500,7 +525,9 @@ function informeRentabilidadPocion(resultados: Map<string, ResultadoSimulacion>)
     const sin = mejorResultado(UMBRalesAResultados(resultados, clase, nivel, false));
     const con = mejorResultado(UMBRalesAResultados(resultados, clase, nivel, true));
     const delta = compararCampañas(con, sin, "neto").map((valor) => valor / EXPEDICIONES_POR_CAMPAÑA);
-    filas.push(`${clase.nombre} inicio nv${nivel}: mejor sin=${media(valorNeto(sin)).toFixed(1)} oro/salida (<${sin.politica.umbralRetirada}%), con=${media(valorNeto(con)).toFixed(1)} (<${con.politica.umbralRetirada}%); Δ=${intervalo95(delta).media.toFixed(1)} IC95 ${etiquetaIC(delta)}; niveles/salida sin ${media(nivelesMedios(sin)).toFixed(2)}, con ${media(nivelesMedios(con)).toFixed(2)}.`);
+    const deltaMuertes = compararCampañas(con, sin, "muertes").map((valor) => valor * 100 / EXPEDICIONES_POR_CAMPAÑA);
+    const deltaSalas = compararCampañas(con, sin, "salasAlcanzadas").map((valor) => valor / EXPEDICIONES_POR_CAMPAÑA);
+    filas.push(`${clase.nombre} inicio nv${nivel}: mejor sin=${media(valorNeto(sin)).toFixed(1)} oro/salida (<${sin.politica.umbralRetirada}%), con=${media(valorNeto(con)).toFixed(1)} (<${con.politica.umbralRetirada}%); Δ neto=${intervalo95(delta).media.toFixed(1)} IC95 ${etiquetaIC(delta)}; Δ muertes=${intervalo95(deltaMuertes).media.toFixed(1)} pp IC95 ${etiquetaIC(deltaMuertes)}; Δ salas=${intervalo95(deltaSalas).media.toFixed(2)} IC95 ${etiquetaIC(deltaSalas)}; niveles/salida sin ${media(nivelesMedios(sin)).toFixed(2)}, con ${media(nivelesMedios(con)).toFixed(2)}.`);
   }
   return filas;
 }
