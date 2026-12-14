@@ -248,21 +248,31 @@ describe("reglas de expedición", () => {
 });
 
 describe("regresión de balance", () => {
-  it("el reporte es repetible y los mejores valores netos de clase no difieren más de 1.5 veces", () => {
+  it("el reporte es repetible y por nivel los mejores valores netos de clase no difieren más de 1.5 veces", () => {
     const primerReporte = construirReporte();
     const segundoReporte = construirReporte();
 
     expect(segundoReporte).toBe(primerReporte);
+    expect(primerReporte).toContain("=== SIMULACIONES POR NIVEL, SEMILLAS FIJAS ===");
+    expect(primerReporte).toContain("=== UMBRALES DE RETIRADA POR NIVEL INICIAL");
+    expect(primerReporte).toContain("=== ECONOMÍA DE POCIONES: CAPACIDAD Y PUNTO DE EQUILIBRIO ===");
     expect(primerReporte).toContain("=== BARRIDO DE RETIRADA");
     expect(primerReporte).toContain("=== MERCADER POR VENTANA DE VIDA");
     expect(primerReporte).toContain("=== DESGASTE Y SALAS SOBREVIVIDAS");
-    const seccionMejores = primerReporte.split("=== MEJOR POLÍTICA DE RETIRADA POR CLASE ===")[1]?.split("\n\n===")[0] ?? "";
-    const valores = [...seccionMejores.matchAll(/valor neto medio: ([\d.]+) oro/g)].map(([, valor]) => Number(valor));
-    expect(valores, "El reporte debe incluir la mejor política de cada clase").toHaveLength(4);
-    const menor = Math.min(...valores);
-    const mayor = Math.max(...valores);
-    expect(menor).toBeGreaterThan(0);
-    expect(mayor, `Mayor/menor valor neto de expedición: ${(mayor / menor).toFixed(2)}×; el máximo permitido es 1.5×`)
-      .toBeLessThanOrEqual(menor * 1.5);
-  }, 30_000);
+    const seccionMejores = primerReporte.split("=== MEJOR POLÍTICA POR CLASE Y NIVEL INICIAL")[1]?.split("\n\n===")[0] ?? "";
+    for (const nivel of [1, 3, 5, 8]) {
+      const filas = seccionMejores.split("\n").filter((fila) => fila.includes(`inicio nv${nivel} `));
+      const valores = filas.flatMap((fila) => [...fila.matchAll(/(?:sin|con)=([\d.]+) oro\/salida/g)].map(([, valor]) => Number(valor)));
+      expect(valores, `El reporte debe incluir las cuatro clases al nivel inicial ${nivel}`).toHaveLength(8);
+      const mejoresPorClase = filas.map((fila) => {
+        const capturas = [...fila.matchAll(/(?:sin|con)=([\d.]+) oro\/salida/g)].map(([, valor]) => Number(valor));
+        return Math.max(...capturas);
+      });
+      const menor = Math.min(...mejoresPorClase);
+      const mayor = Math.max(...mejoresPorClase);
+      expect(menor).toBeGreaterThan(0);
+      expect(mayor, `Nivel inicial ${nivel}: mayor/menor valor neto ${(mayor / menor).toFixed(2)}×; máximo 1.5×`)
+        .toBeLessThanOrEqual(menor * 1.5);
+    }
+  }, 180_000);
 });

@@ -5,6 +5,7 @@ import type { ClassDef, EnemyDef } from "../core/types";
 import { crearEnemigo, crearJugador, crearRng, simularCombate, vidaMaxima } from "../core/combat";
 import { continuarExpedicion, crearAventura, iniciarExpedicion, perderExpedicion, protegerBotinConMercader, retirarseExpedicion, siguientePelea } from "../core/aventura";
 import { bonosDeEquipo } from "../core/loot";
+import { construirReporteNiveles } from "./simulacionesNivel";
 
 const clases = classesJson as unknown as ClassDef[];
 const enemigos = (enemiesJson as unknown as EnemyDef[]).slice().sort((a, b) => a.nivel - b.nivel);
@@ -523,6 +524,7 @@ export function construirReporte(): string {
     ...construirReporteBarridoRetirada(barridoRetirada),
     ...construirReporteMercaderRP(),
     ...construirReporteDesgaste(barridoRetirada),
+    ...construirReporteNiveles().split("\n"),
   );
   return lineas.join("\n");
 }
