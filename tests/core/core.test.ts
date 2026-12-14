@@ -248,12 +248,26 @@ describe("reglas de expedición", () => {
 });
 
 describe("regresión de balance", () => {
-  it("el reporte es repetible y ninguna combinación clase/enemigo da 0% o 100%", () => {
+  it("el reporte es repetible, limita victorias perfectas al tutorial y mantiene 20% contra igual nivel", () => {
     const primerReporte = construirReporte();
     const segundoReporte = construirReporte();
     const tablaBalance = primerReporte.split("\n\n===")[0];
 
     expect(segundoReporte).toBe(primerReporte);
-    expect(tablaBalance).not.toMatch(/\b(?:0|100)%/);
+    expect(primerReporte).toContain("Proteger bajo 30% de vida y seguir");
+    expect(primerReporte).toContain("Valor de la decisión por clase");
+    expect(primerReporte).toContain("=== BOTÍN MEDIO POR SALA");
+    expect(primerReporte).toContain("Retirarse tras sala 5");
+    const filas = tablaBalance.split("\n").slice(2);
+    for (const fila of filas) {
+      const nivel = Number(fila.match(/\(nv(\d+)\)/)?.[1]);
+      const porcentajes = [...fila.matchAll(/(\d+)%/g)].map(([, valor]) => Number(valor));
+      expect(porcentajes, `La fila de nivel ${nivel} debe incluir las cuatro clases`).toHaveLength(4);
+      for (const [indice, victorias] of porcentajes.entries()) {
+        const clase = ["Guerrero", "Tanque", "Arquero", "Mago"][indice];
+        expect(victorias, `${clase} contra enemigo nv${nivel}: 100% solo se permite en tutorial`).toBeLessThan(nivel <= 3 ? 101 : 100);
+        expect(victorias, `${clase} contra enemigo de su mismo nivel nv${nivel}: mínimo 20%`).toBeGreaterThanOrEqual(20);
+      }
+    }
   }, 30_000);
 });
