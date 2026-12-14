@@ -30,6 +30,9 @@ interface ResultadoPolitica {
   itemsAsegurados: number;
   xpGanada: number;
   muertes: number;
+  gastoPociones: number;
+  fogatasVistas: number;
+  alijosVistos: number;
   expediciones: number;
   valorNeto: number;
 }
@@ -56,16 +59,16 @@ const POLITICAS_EXPEDICION: PoliticaExpedicion[] = [
   })),
   ...[30, 50, 70].map((umbral) => ({
     id: `pocion-${umbral}`,
-    nombre: `Avanzar · poción con vida ≤ ${umbral}%`,
-    retiradaVidaPct: null,
+    nombre: `Retirada vida ≤ 50% · poción ≤ ${umbral}%`,
+    retiradaVidaPct: 50,
     retiradaTrasSala: null,
     usarPocionesBajoPct: umbral,
     usarFogata: true,
     usarAlijo: true,
   })),
-  { id: "eventos-ninguno", nombre: "Avanzar · ignorar fogata y alijo", retiradaVidaPct: null, retiradaTrasSala: null, usarPocionesBajoPct: null, usarFogata: false, usarAlijo: false },
-  { id: "evento-fogata", nombre: "Avanzar · usar fogata solamente", retiradaVidaPct: null, retiradaTrasSala: null, usarPocionesBajoPct: null, usarFogata: true, usarAlijo: false },
-  { id: "evento-alijo", nombre: "Avanzar · usar alijo solamente", retiradaVidaPct: null, retiradaTrasSala: null, usarPocionesBajoPct: null, usarFogata: false, usarAlijo: true },
+  { id: "eventos-ninguno", nombre: "Retirada vida ≤ 50% · ignorar eventos", retiradaVidaPct: 50, retiradaTrasSala: null, usarPocionesBajoPct: null, usarFogata: false, usarAlijo: false },
+  { id: "evento-fogata", nombre: "Retirada vida ≤ 50% · solo fogata", retiradaVidaPct: 50, retiradaTrasSala: null, usarPocionesBajoPct: null, usarFogata: true, usarAlijo: false },
+  { id: "evento-alijo", nombre: "Retirada vida ≤ 50% · solo alijo", retiradaVidaPct: 50, retiradaTrasSala: null, usarPocionesBajoPct: null, usarFogata: false, usarAlijo: true },
 ];
 
 function valorVenta(item: { nivelItem: number }): number {
@@ -82,6 +85,8 @@ function simularPolitica(clase: ClassDef, politica: PoliticaExpedicion): Resulta
   let xpGanada = 0;
   let muertes = 0;
   let gastoPociones = 0;
+  let fogatasVistas = 0;
+  let alijosVistos = 0;
   let valorNetoItems = 0;
   const totalExpediciones = CAMPANIAS_POR_POLITICA * EXPEDICIONES_POR_CAMPANIA;
 
@@ -113,6 +118,8 @@ function simularPolitica(clase: ClassDef, politica: PoliticaExpedicion): Resulta
 
         if (!politica.usarFogata && av.etapa === 3) av.vidaActual = resultado.combate.vidaRestanteJugador;
         if (!politica.usarAlijo && av.etapa === 6) av.oroEnRiesgo -= 20 + resultado.enemigo.nivel * 4;
+        if (av.etapa === 3) fogatasVistas++;
+        if (av.etapa === 6) alijosVistos++;
 
         const maxVida = vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados));
         if (politica.usarPocionesBajoPct !== null) {
@@ -154,6 +161,9 @@ function simularPolitica(clase: ClassDef, politica: PoliticaExpedicion): Resulta
     itemsAsegurados: itemsAsegurados / totalExpediciones,
     xpGanada: xpGanada / totalExpediciones,
     muertes: muertes / totalExpediciones,
+    gastoPociones: gastoPociones / totalExpediciones,
+    fogatasVistas: fogatasVistas / totalExpediciones,
+    alijosVistos: alijosVistos / totalExpediciones,
     expediciones: totalExpediciones,
     valorNeto: valorNeto / totalExpediciones,
   };
@@ -164,8 +174,9 @@ function construirReportePoliticas(): string[] {
   const filas = [
     "",
     `=== POLÍTICAS DE EXPEDICIÓN (${CAMPANIAS_POR_POLITICA} campañas × ${EXPEDICIONES_POR_CAMPANIA} expediciones; mismas semillas para todas) ===`,
-    "Métrica por expedición: oro asegurado bruto; objetos asegurados; XP ganado; muertes sobre expediciones; valor neto = oro + precio de venta de objetos asegurados − gasto en pociones.",
-    "Clase".padEnd(10) + "Política".padEnd(44) + "Oro".padStart(9) + "Objetos".padStart(10) + "XP".padStart(10) + "Muertes".padStart(10) + "Valor neto".padStart(13),
+    "Métrica por expedición: oro asegurado bruto; objetos asegurados; XP ganado; muertes sobre expediciones; gasto en pociones; % de expediciones que vencen en sala 3/6; valor neto = oro + precio de venta de objetos asegurados − gasto en pociones.",
+    "Las políticas de pociones reponen hasta 3 en el campamento si pueden pagarlas y las usan antes de evaluar la retirada; pociones y eventos se comparan con una retirada base al 50% de vida.",
+    "Clase".padEnd(10) + "Política".padEnd(44) + "Oro".padStart(9) + "Objetos".padStart(10) + "XP".padStart(10) + "Muertes".padStart(10) + "Pociones".padStart(10) + "Fogata".padStart(9) + "Alijo".padStart(8) + "Valor neto".padStart(13),
   ];
 
   for (const clase of clases) {
@@ -177,6 +188,9 @@ function construirReportePoliticas(): string[] {
           + resultado.itemsAsegurados.toFixed(2).padStart(10)
           + resultado.xpGanada.toFixed(1).padStart(10)
           + `${(resultado.muertes * 100).toFixed(1)}%`.padStart(10)
+          + resultado.gastoPociones.toFixed(1).padStart(10)
+          + `${(resultado.fogatasVistas * 100).toFixed(1)}%`.padStart(9)
+          + `${(resultado.alijosVistos * 100).toFixed(1)}%`.padStart(8)
           + resultado.valorNeto.toFixed(1).padStart(13),
       );
     }
