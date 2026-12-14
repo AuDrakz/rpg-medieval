@@ -5,7 +5,7 @@ import { SLOTS } from "./loot";
 import { xpParaSubir } from "./progression";
 
 const CLAVE = "aventura-medieval:partida";
-const VERSION = 1;
+const VERSION = 7;
 
 const STATS: StatName[] = ["fuerza", "destreza", "inteligencia", "vitalidad", "suerte"];
 const RAREZAS: Rareza[] = ["comun", "poco_comun", "raro", "epico", "legendario"];
@@ -17,8 +17,22 @@ interface Partida {
   nivel: number;
   xp: number;
   equipo: Partial<Record<Slot, Item>>;
+  inventario: Item[];
+  oro: number;
+  pociones?: number;
+  puntosDisponibles: number;
+  puntosAsignados: Record<StatName, number>;
   etapa: number;
-  victoriasEnEtapa: number;
+  salaDesbloqueada: number;
+  expedicionActiva: boolean;
+  decisionPendiente: boolean;
+  vidaActual: number;
+  oroEnRiesgo: number;
+  botinEnRiesgo: Item[];
+  semillaPelea: number;
+  enemigosExpedicion: string[];
+  equipoProtegido: Partial<Record<Slot, Item>>;
+  slotsEquipoEnRiesgo: Slot[];
   peleas: number;
   derrotas: number;
 }
@@ -30,8 +44,22 @@ export function serializar(av: Aventura): string {
     nivel: av.heroe.nivel,
     xp: av.heroe.xp,
     equipo: av.heroe.equipo,
+    inventario: av.heroe.inventario,
+    oro: av.heroe.oro,
+    pociones: av.heroe.pociones,
+    puntosDisponibles: av.heroe.puntosDisponibles,
+    puntosAsignados: av.heroe.puntosAsignados,
     etapa: av.etapa,
-    victoriasEnEtapa: av.victoriasEnEtapa,
+    salaDesbloqueada: av.salaDesbloqueada,
+    expedicionActiva: av.expedicionActiva,
+    decisionPendiente: av.decisionPendiente,
+    vidaActual: av.vidaActual,
+    oroEnRiesgo: av.oroEnRiesgo,
+    botinEnRiesgo: av.botinEnRiesgo,
+    semillaPelea: av.semillaPelea,
+    enemigosExpedicion: av.enemigosExpedicion,
+    equipoProtegido: av.equipoProtegido,
+    slotsEquipoEnRiesgo: av.slotsEquipoEnRiesgo,
     peleas: av.peleas,
     derrotas: av.derrotas,
   };
@@ -68,13 +96,16 @@ export function deserializar(texto: string, clases: ClassDef[], totalEtapas: num
   } catch {
     return null;
   }
-  if (!esObjeto(datos) || datos.version !== VERSION) return null;
+  if (!esObjeto(datos) || (datos.version !== 2 && datos.version !== 3 && datos.version !== 4 && datos.version !== 5 && datos.version !== 6 && datos.version !== VERSION)) return null;
 
   const clase = clases.find((c) => c.id === datos.claseId);
   if (!clase) return null;
   if (!esEntero(datos.nivel, 1) || !esEntero(datos.xp, 0) || datos.xp >= xpParaSubir(datos.nivel)) return null;
   if (!esEntero(datos.etapa, 1) || datos.etapa > totalEtapas) return null;
-  if (!esEntero(datos.victoriasEnEtapa, 0) || !esEntero(datos.peleas, 0) || !esEntero(datos.derrotas, 0)) return null;
+  const secuenciaCruda = datos.version === VERSION && Array.isArray(datos.enemigosExpedicion) ? datos.enemigosExpedicion : [];
+  if (secuenciaCruda.some((id) => typeof id !== "string" || id.length === 0)
+    || (datos.version === VERSION && datos.expedicionActiva === true && secuenciaCruda.length !== 0 && secuenciaCruda.length !== totalEtapas)) return null;
+  if (!esEntero(datos.peleas, 0) || !esEntero(datos.derrotas, 0)) return null;
 
   const equipo: Partial<Record<Slot, Item>> = {};
   const equipoCrudo = esObjeto(datos.equipo) ? datos.equipo : {};
@@ -85,14 +116,80 @@ export function deserializar(texto: string, clases: ClassDef[], totalEtapas: num
     equipo[slot] = item;
   }
 
+  const inventarioCrudo = Array.isArray(datos.inventario) ? datos.inventario : [];
+  const inventario: Item[] = [];
+  for (const entrada of inventarioCrudo) {
+    if (!esObjeto(entrada) || !SLOTS.includes(entrada.slot as Slot)) return null;
+    const item = leerItem(entrada, entrada.slot as Slot);
+    if (!item) return null;
+    inventario.push(item);
+  }
+  const activa = datos.version !== 2 && datos.expedicionActiva === true;
+  const botinCrudo = activa && Array.isArray(datos.botinEnRiesgo) ? datos.botinEnRiesgo : [];
+  const botinEnRiesgo: Item[] = [];
+  for (const entrada of botinCrudo) {
+    if (!esObjeto(entrada) || !SLOTS.includes(entrada.slot as Slot)) return null;
+    const item = leerItem(entrada, entrada.slot as Slot);
+    if (!item) return null;
+    botinEnRiesgo.push(item);
+  }
+  const equipoProtegido: Partial<Record<Slot, Item>> = {};
+  const protegidoCrudo = activa && (datos.version === 4 || datos.version === 5 || datos.version === VERSION) && esObjeto(datos.equipoProtegido)
+    ? datos.equipoProtegido
+    : activa ? equipo : {};
+  for (const slot of SLOTS) {
+    if (protegidoCrudo[slot] === undefined) continue;
+    const item = leerItem(protegidoCrudo[slot], slot);
+    if (!item) return null;
+    equipoProtegido[slot] = item;
+  }
+  const slotsRiesgoCrudo = activa && (datos.version === 4 || datos.version === 5 || datos.version === VERSION) && Array.isArray(datos.slotsEquipoEnRiesgo)
+    ? datos.slotsEquipoEnRiesgo
+    : [];
+  const slotsEquipoEnRiesgo: Slot[] = [];
+  for (const slot of slotsRiesgoCrudo) {
+    if (!SLOTS.includes(slot as Slot) || slotsEquipoEnRiesgo.includes(slot as Slot)) return null;
+    slotsEquipoEnRiesgo.push(slot as Slot);
+  }
+  const puntosAsignados = { fuerza: 0, destreza: 0, inteligencia: 0, vitalidad: 0, suerte: 0 };
+  const asignadosCrudos = esObjeto(datos.puntosAsignados) ? datos.puntosAsignados : {};
+  for (const stat of STATS) {
+    const valor = asignadosCrudos[stat] ?? 0;
+    if (!esEntero(valor, 0)) return null;
+    puntosAsignados[stat] = valor;
+  }
+  const oro = datos.oro ?? 0;
+  const pociones = datos.pociones ?? 0;
+  const puntosDisponibles = datos.puntosDisponibles ?? 0;
+  if (!esEntero(oro, 0) || !esEntero(pociones, 0) || !esEntero(puntosDisponibles, 0)) return null;
+  const oroEnRiesgo = activa ? datos.oroEnRiesgo : 0;
+  const vidaActual = activa ? datos.vidaActual : 0;
+  const semillaPelea = activa ? datos.semillaPelea : 0;
+  const decisionPendiente = activa && datos.decisionPendiente === true;
+  if (activa && (!esEntero(oroEnRiesgo, 0) || typeof vidaActual !== "number" || !Number.isFinite(vidaActual) || vidaActual < 1 || !esEntero(semillaPelea, 0) || typeof datos.decisionPendiente !== "boolean")) return null;
+
   const av = crearAventura(clase);
   av.heroe.nivel = datos.nivel;
   av.heroe.xp = datos.xp;
   av.heroe.equipo = equipo;
-  av.etapa = datos.etapa;
-  av.victoriasEnEtapa = datos.victoriasEnEtapa;
-  av.peleas = datos.peleas;
-  av.derrotas = datos.derrotas;
+  av.heroe.inventario = inventario;
+  av.heroe.oro = oro;
+  av.heroe.pociones = pociones;
+  av.heroe.puntosDisponibles = puntosDisponibles;
+  av.heroe.puntosAsignados = puntosAsignados;
+  av.etapa = activa ? datos.etapa as number : 1;
+  av.salaDesbloqueada = 1;
+  av.peleas = datos.peleas as number;
+  av.derrotas = datos.derrotas as number;
+  av.expedicionActiva = activa;
+  av.decisionPendiente = decisionPendiente;
+  av.vidaActual = vidaActual as number;
+  av.oroEnRiesgo = oroEnRiesgo as number;
+  av.botinEnRiesgo = botinEnRiesgo;
+  av.semillaPelea = semillaPelea as number;
+  av.enemigosExpedicion = secuenciaCruda as string[];
+  av.equipoProtegido = equipoProtegido;
+  av.slotsEquipoEnRiesgo = slotsEquipoEnRiesgo;
   return av;
 }
 

@@ -1,5 +1,6 @@
 import type { ClassDef, EnemyDef } from "./types";
 import type { Equipo } from "./loot";
+import type { Item, Stats } from "./types";
 
 // ---------- Constantes de progresión ----------
 export const VICTORIAS_POR_ETAPA = 3;
@@ -10,10 +11,15 @@ export interface Heroe {
   nivel: number;
   xp: number;
   equipo: Equipo;
+  inventario: Item[];
+  oro: number;
+  pociones: number;
+  puntosDisponibles: number;
+  puntosAsignados: Stats;
 }
 
 export function crearHeroe(clase: ClassDef): Heroe {
-  return { clase, nivel: 1, xp: 0, equipo: {} };
+  return { clase, nivel: 1, xp: 0, equipo: {}, inventario: [], oro: 0, pociones: 0, puntosDisponibles: 0, puntosAsignados: { fuerza: 0, destreza: 0, inteligencia: 0, vitalidad: 0, suerte: 0 } };
 }
 
 export function xpParaSubir(nivel: number): number {
@@ -21,7 +27,8 @@ export function xpParaSubir(nivel: number): number {
 }
 
 export function xpPorVictoria(enemigo: EnemyDef): number {
-  return 12 + enemigo.nivel * 8;
+  // La primera victoria da el nivel necesario para afrontar la segunda sala.
+  return 20 + enemigo.nivel * 12;
 }
 
 export function xpPorDerrota(enemigo: EnemyDef): number {
@@ -35,6 +42,7 @@ export function ganarXp(heroe: Heroe, xp: number): number {
   while (heroe.xp >= xpParaSubir(heroe.nivel)) {
     heroe.xp -= xpParaSubir(heroe.nivel);
     heroe.nivel++;
+    heroe.puntosDisponibles += 3;
     subidos++;
   }
   return subidos;

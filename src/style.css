@@ -25,7 +25,7 @@ html, body {
   line-height: 1.4;
 }
 
-#app { max-width: 980px; margin: 0 auto; padding: 12px; text-align: left; }
+#app { max-width: 980px; margin: 0 auto; padding: 12px 12px 96px; text-align: left; }
 
 button {
   font: inherit;
@@ -60,6 +60,16 @@ button:hover { border-color: var(--oro); }
 
 /* ---------- Juego ---------- */
 .juego { position: relative; display: grid; gap: 12px; }
+.panel-pueblo { background: var(--panel); border: 1px solid var(--oro); border-radius: 10px; padding: 12px 16px; }
+.panel-pueblo h2 { margin: 0 0 4px; color: var(--oro); font-size: 18px; }
+.tienda-campamento { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--borde); }
+.tienda-campamento div { display: grid; gap: 3px; }
+.tienda-campamento small { color: var(--suave); }
+.tienda-campamento button { background: var(--oro); color: #1a1208; font-weight: 700; border: 0; }
+.tienda-campamento button:disabled { opacity: .55; cursor: not-allowed; }
+.panel-pueblo p { margin: 4px 0; color: var(--suave); }
+.juego.en-campamento .campo { grid-template-columns: 1fr; }
+.juego.en-campamento .tarjeta.enemigo, .juego.en-campamento .vs, .juego.en-campamento .registro { display: none; }
 
 .barra-superior { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; padding: 10px 14px; }
 .etapa { flex: 1; min-width: 220px; display: grid; gap: 6px; }
@@ -110,7 +120,55 @@ button:hover { border-color: var(--oro); }
 .l-nivel { color: #fde047; font-weight: 700; }
 .l-etapa { color: var(--oro); }
 
-.controles { display: flex; gap: 8px; flex-wrap: wrap; }
+.controles { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); width: min(960px, calc(100% - 24px)); display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; background: rgba(20, 17, 15, .96); border: 1px solid var(--borde); border-radius: 12px; padding: 10px; z-index: 20; box-shadow: 0 6px 24px #0009; backdrop-filter: blur(8px); }
+.controles #btn-continuar { background: var(--oro); color: #1a1208; font-weight: 800; border: 0; }
+.controles #btn-velocidad { min-width: 112px; }
+.controles button[hidden] { display: none; }
+.inventario-overlay { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 18px; background: #090706d9; }
+.inventario-overlay[hidden] { display: none; }
+.inventario-modal { width: min(760px, 100%); max-height: min(85vh, 760px); overflow: auto; padding: 18px; background: var(--panel); border: 1px solid var(--oro); border-radius: 14px; box-shadow: 0 18px 60px #000b; }
+.inventario-modal > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+.inventario-modal h2 { margin: 0; color: var(--oro); font-size: 21px; }
+.inventario-modal header p { margin: 4px 0 0; color: var(--suave); }
+.inventario-modal h3 { margin: 16px 0 8px; }
+.equipo-detalle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.equipo-detalle-slot { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border: 1px solid var(--borde); border-left: 4px solid var(--c, var(--borde)); border-radius: 8px; background: var(--panel-2); }
+.equipo-detalle-icono { font-size: 24px; }
+.equipo-detalle-texto { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.equipo-detalle-texto small, .equipo-detalle-texto span, .mochila-item small { color: var(--suave); font-size: 12px; }
+.equipo-detalle-texto .etiqueta-riesgo { color: #fca5a5; font-style: normal; font-weight: 800; }
+.equipo-detalle-texto b { overflow-wrap: anywhere; }
+.mochila-lista { display: grid; gap: 6px; }
+.mochila-item { padding: 9px; border: 1px solid var(--borde); border-left: 4px solid var(--c, var(--borde)); border-radius: 8px; background: var(--panel-2); }
+.mochila-item > div:first-child { display: grid; gap: 3px; }
+.mochila-item > div:last-child { display: flex; flex-wrap: wrap; gap: 6px; }
+.mochila-item button, .equipo-detalle-slot button { white-space: nowrap; font-size: 12px; padding: 6px 9px; }
+.gestion { display: grid; gap: 12px; background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; padding: 14px; }
+.gestion-cabecera { display: flex; justify-content: space-between; flex-wrap: wrap; color: var(--oro); }
+.gestion-columnas { display: grid; grid-template-columns: 1fr; gap: 18px; }
+.acciones-puntos { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--borde); }
+.acciones-puntos span { color: var(--oro); margin-right: auto; font-size: 13px; }
+.acciones-puntos #confirmar-puntos { background: var(--oro); color: #1a1208; border: 0; font-weight: 700; }
+.gestion h3 { margin: 0 0 8px; font-size: 15px; }
+.stat-accion, .mochila-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--borde); padding: 5px 0; }
+.stat-accion button { padding: 2px 10px; }
+.mochila-item small { display: block; color: var(--suave); }
+.mochila-item > div:last-child { display: flex; gap: 5px; flex-wrap: wrap; justify-content: end; }
+.mochila-item button { padding: 5px 8px; font-size: 12px; }
+.stat-accion > div { display: grid; gap: 2px; }
+.stat-accion small { max-width: 460px; color: var(--suave); font-size: 11px; line-height: 1.35; }
+.stat-accion em { color: var(--oro); font-size: 11px; font-style: normal; }
+.mochila-item-info { flex: 1; min-width: 0; }
+.comparacion { margin-top: 6px; color: var(--texto); font-size: 12px; }
+.comparacion summary { width: fit-content; color: #9fd3ff; cursor: pointer; }
+.tabla-scroll { overflow-x: auto; }
+.comparacion table { margin-top: 6px; border-collapse: collapse; width: 100%; min-width: 320px; font-size: 12px; }
+.comparacion th, .comparacion td { border: 1px solid var(--borde); padding: 4px 7px; text-align: right; }
+.comparacion th:first-child { text-align: left; }
+.comparacion td.mejora { color: #86efac; font-weight: 700; }
+.comparacion td.baja { color: #fca5a5; font-weight: 700; }
+.comparacion td.igual { color: var(--suave); }
+.vacio-texto { color: var(--suave); font-size: 13px; }
 
 /* ---------- Animaciones ---------- */
 .flota { position: absolute; left: 50%; top: 28%; transform: translateX(-50%); font-size: 22px; font-weight: 800; color: #fff; text-shadow: 0 2px 4px #000; pointer-events: none; animation: subir 0.9s ease-out forwards; }
@@ -133,6 +191,12 @@ button:hover { border-color: var(--oro); }
   .campo { grid-template-columns: 1fr; }
   .vs { text-align: center; }
   .registro { height: 170px; }
+  .gestion-columnas { grid-template-columns: 1fr; }
+  .controles { bottom: 6px; width: calc(100% - 12px); padding: 7px; gap: 5px; }
+  .controles button { padding: 7px 9px; font-size: 12px; }
+  .equipo-detalle { grid-template-columns: 1fr; }
+  .inventario-overlay { padding: 8px; }
+  .inventario-modal { padding: 12px; max-height: 90vh; }
 }
 
 /* ---------- Dev (#debug) ---------- */

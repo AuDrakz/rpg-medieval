@@ -1,91 +1,182 @@
-import type { ClassDef, CombatResult, EnemyDef, Item } from "./types";
-import { crearEnemigo, crearJugador, simularCombate } from "./combat";
+import type { ClassDef, CombatResult, EnemyDef, Item, Slot } from "./types";
+import { crearEnemigo, crearJugador, crearRng, simularCombate } from "./combat";
 import type { Rng } from "./combat";
-import {
-  VICTORIAS_POR_ETAPA,
-  crearHeroe,
-  ganarXp,
-  xpPorDerrota,
-  xpPorVictoria,
-} from "./progression";
+import { crearHeroe, ganarXp, xpPorDerrota, xpPorVictoria } from "./progression";
 import type { Heroe } from "./progression";
-import { bonosDeEquipo, equiparSiMejor, tirarBotin } from "./loot";
+import { bonosDeEquipo, tirarBotin } from "./loot";
+import type { Equipo } from "./loot";
+
+const CAPACIDAD_BOLSA = 20;
+const CURACION_ENTRE_SALAS = 0.2;
 
 export interface Aventura {
   heroe: Heroe;
-  etapa: number; // 1 = primer enemigo de la lista
-  victoriasEnEtapa: number;
+  etapa: number; // sala actual de la mazmorra
+  salaDesbloqueada: number; // legado de guardados antiguos; siempre vuelve a 1
   peleas: number;
   derrotas: number;
-  completada: boolean;
+  expedicionActiva: boolean;
+  decisionPendiente: boolean;
+  vidaActual: number;
+  oroEnRiesgo: number;
+  botinEnRiesgo: Item[];
+  semillaPelea: number;
+  enemigosExpedicion: string[];
+  equipoProtegido: Equipo;
+  slotsEquipoEnRiesgo: Slot[];
 }
 
 export interface ResultadoPelea {
   enemigo: EnemyDef;
   combate: CombatResult;
-  nivelHeroe: number; // nivel con el que peleó
+  nivelHeroe: number;
   xpGanada: number;
   nivelesSubidos: number;
-  botin: Item | null; // ítem que soltó el enemigo (si soltó)
-  equipado: boolean; // true si el héroe se lo puso
-  avanzoEtapa: boolean;
-  retrocedioEtapa: boolean;
+  botin: Item | null;
+  botinGuardado: boolean;
+  evento: string | null;
+  murio: boolean;
+}
+
+export interface ResultadoRetiro {
+  objetosAsegurados: number;
+  oroAsegurado: number;
 }
 
 export function crearAventura(clase: ClassDef): Aventura {
   return {
     heroe: crearHeroe(clase),
     etapa: 1,
-    victoriasEnEtapa: 0,
+    salaDesbloqueada: 1,
     peleas: 0,
     derrotas: 0,
-    completada: false,
+    expedicionActiva: false,
+    decisionPendiente: false,
+    vidaActual: 0,
+    oroEnRiesgo: 0,
+    botinEnRiesgo: [],
+    semillaPelea: 0,
+    enemigosExpedicion: [],
+    equipoProtegido: {},
+    slotsEquipoEnRiesgo: [],
   };
 }
 
-// Una pelea de la aventura. `enemigos` debe estar ordenada de menor a mayor dificultad.
-export function siguientePelea(
-  av: Aventura,
-  enemigos: EnemyDef[],
-  rng: Rng,
-): ResultadoPelea {
-  const enemigo = enemigos[av.etapa - 1];
+export function iniciarExpedicion(av: Aventura, vidaMax: number, enemigos: EnemyDef[], semilla?: number): void {
+  av.expedicionActiva = true;
+  av.decisionPendiente = false;
+  av.etapa = 1;
+  av.salaDesbloqueada = 1;
+  av.vidaActual = vidaMax;
+  av.oroEnRiesgo = 0;
+  av.botinEnRiesgo = [];
+  av.semillaPelea = semilla === undefined
+    ? (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0
+    : semilla >>> 0;
+  av.enemigosExpedicion = generarSecuenciaEnemigos(enemigos, av.semillaPelea);
+  av.equipoProtegido = { ...av.heroe.equipo };
+  av.slotsEquipoEnRiesgo = [];
+}
+
+export function continuarExpedicion(av: Aventura, vidaMax: number): void {
+  av.etapa++;
+  av.vidaActual = Math.min(vidaMax, av.vidaActual + Math.max(1, Math.ceil(vidaMax * CURACION_ENTRE_SALAS)));
+  av.decisionPendiente = false;
+  av.semillaPelea = (av.semillaPelea + 0x9e3779b9) >>> 0;
+}
+
+export function retirarseExpedicion(av: Aventura, vidaMax: number): ResultadoRetiro {
+  const equipoDesplazado = av.slotsEquipoEnRiesgo.flatMap((slot) => av.equipoProtegido[slot] ? [av.equipoProtegido[slot]!] : []);
+  const resultado = { objetosAsegurados: av.botinEnRiesgo.length + av.slotsEquipoEnRiesgo.length, oroAsegurado: av.oroEnRiesgo };
+  av.heroe.inventario.push(...equipoDesplazado);
+  av.heroe.inventario.push(...av.botinEnRiesgo);
+  av.heroe.oro += av.oroEnRiesgo;
+  limpiarExpedicion(av, vidaMax);
+  return resultado;
+}
+
+export function perderExpedicion(av: Aventura, vidaMax: number): ResultadoRetiro {
+  const resultado = { objetosAsegurados: av.botinEnRiesgo.length + av.slotsEquipoEnRiesgo.length, oroAsegurado: av.oroEnRiesgo };
+  av.heroe.equipo = { ...av.equipoProtegido };
+  limpiarExpedicion(av, vidaMax);
+  return resultado;
+}
+
+function limpiarExpedicion(av: Aventura, vidaMax: number): void {
+  av.expedicionActiva = false;
+  av.decisionPendiente = false;
+  av.etapa = 1;
+  av.salaDesbloqueada = 1;
+  av.vidaActual = vidaMax;
+  av.oroEnRiesgo = 0;
+  av.botinEnRiesgo = [];
+  av.semillaPelea = 0;
+  av.enemigosExpedicion = [];
+  av.equipoProtegido = {};
+  av.slotsEquipoEnRiesgo = [];
+}
+
+export function siguientePelea(av: Aventura, enemigos: EnemyDef[], rng: Rng): ResultadoPelea {
+  const enemigoId = av.enemigosExpedicion[av.etapa - 1];
+  const enemigo = enemigos.find((candidato) => candidato.id === enemigoId) ?? enemigos[av.etapa - 1];
   const nivelHeroe = av.heroe.nivel;
-  const jugador = crearJugador(av.heroe.clase, nivelHeroe, bonosDeEquipo(av.heroe.equipo));
-  const combate = simularCombate(jugador, crearEnemigo(enemigo), rng);
+  const jugador = crearJugador(av.heroe.clase, nivelHeroe, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados);
+  const combate = simularCombate(jugador, crearEnemigo(enemigo), rng, av.vidaActual);
   av.peleas++;
 
-  let avanzoEtapa = false;
-  let retrocedioEtapa = false;
-  let xpGanada: number;
-
+  const victoria = combate.ganador === "jugador";
+  const xpGanada = victoria ? xpPorVictoria(enemigo) : xpPorDerrota(enemigo);
   let botin: Item | null = null;
-  let equipado = false;
+  let botinGuardado = false;
+  let evento: string | null = null;
 
-  if (combate.ganador === "jugador") {
-    xpGanada = xpPorVictoria(enemigo);
-    botin = tirarBotin(enemigo, jugador.stats.suerte, av.heroe.clase.statPrincipal, rng);
-    if (botin) equipado = equiparSiMejor(av.heroe.equipo, botin, av.heroe.clase);
-    av.victoriasEnEtapa++;
-    if (av.victoriasEnEtapa >= VICTORIAS_POR_ETAPA) {
-      if (av.etapa >= enemigos.length) {
-        av.completada = true;
-      } else {
-        av.etapa++;
-        av.victoriasEnEtapa = 0;
-        avanzoEtapa = true;
-      }
+  if (victoria) {
+    av.salaDesbloqueada = 1;
+    av.vidaActual = combate.vidaRestanteJugador;
+    if (av.etapa === 3) {
+      const curacion = Math.ceil(combate.vidaMaxJugador * 0.25);
+      av.vidaActual = Math.min(combate.vidaMaxJugador, av.vidaActual + curacion);
+      evento = `Fogata abandonada: recuperas ${av.vidaActual - combate.vidaRestanteJugador} de vida.`;
     }
+    botin = tirarBotin(enemigo, jugador.stats.suerte, av.heroe.clase.statPrincipal, rng, av.heroe.clase.id);
+    const espaciosReservados = av.slotsEquipoEnRiesgo.filter((slot) => av.equipoProtegido[slot]).length;
+    if (botin && av.heroe.inventario.length + av.botinEnRiesgo.length + espaciosReservados < CAPACIDAD_BOLSA) {
+      av.botinEnRiesgo.push(botin);
+      botinGuardado = true;
+    }
+    av.oroEnRiesgo += 5 + enemigo.nivel * 3;
+    if (av.etapa === 6) {
+      const oroExtra = 20 + enemigo.nivel * 4;
+      av.oroEnRiesgo += oroExtra;
+      evento = `Alijo del bandido: encuentras ${oroExtra} de oro adicional (en riesgo).`;
+    }
+    av.decisionPendiente = true;
   } else {
-    xpGanada = xpPorDerrota(enemigo);
     av.derrotas++;
-    av.victoriasEnEtapa = 0;
-    if (av.etapa > 1) {
-      av.etapa--;
-      retrocedioEtapa = true;
-    }
+    av.vidaActual = 0;
   }
 
   const nivelesSubidos = ganarXp(av.heroe, xpGanada);
-  return { enemigo, combate, nivelHeroe, xpGanada, nivelesSubidos, botin, equipado, avanzoEtapa, retrocedioEtapa };
+  return { enemigo, combate, nivelHeroe, xpGanada, nivelesSubidos, botin, botinGuardado, evento, murio: !victoria };
+}
+
+// Elige encuentros impredecibles dentro de una banda de un nivel alrededor de la sala.
+// Cada enemigo aparece una vez siempre que la banda todavía tenga opciones nuevas.
+export function generarSecuenciaEnemigos(enemigos: EnemyDef[], semilla: number): string[] {
+  const ordenados = [...enemigos].sort((a, b) => a.nivel - b.nivel);
+  const rng = crearRng(semilla);
+  const usados = new Set<string>();
+  return ordenados.map((_, indice) => {
+    const sala = indice + 1;
+    const esFinal = sala === ordenados.length;
+    const candidatos = esFinal
+      ? ordenados.slice(-Math.min(3, ordenados.length))
+      : ordenados.filter((enemigo) => enemigo.nivel >= Math.max(ordenados[0].nivel, sala - 1)
+        && enemigo.nivel <= Math.min(ordenados[ordenados.length - 1].nivel, sala + 1));
+    const sinRepetir = candidatos.filter((enemigo) => !usados.has(enemigo.id));
+    const opciones = sinRepetir.length ? sinRepetir : candidatos;
+    const elegido = opciones[Math.floor(rng() * opciones.length)];
+    usados.add(elegido.id);
+    return elegido.id;
+  });
 }

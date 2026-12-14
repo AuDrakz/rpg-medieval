@@ -4,10 +4,35 @@ import type { Rng } from "./combat";
 // ---------- Constantes de loot ----------
 export const PROBABILIDAD_BOTIN = 0.4; // chance de que una victoria suelte un ítem
 const PUNTOS_POR_NIVEL_ITEM = 0.4;
+// Evita que el redondeo convierta todas las rarezas en el mismo objeto a nivel bajo.
+const PUNTOS_MINIMOS_RAREZA: Record<Rareza, number> = {
+  comun: 2,
+  poco_comun: 3,
+  raro: 4,
+  epico: 5,
+  legendario: 7,
+};
 const SESGO_HACIA_CLASE = 0.6; // chance de que el ítem venga orientado al stat principal del héroe
 
 const NOMBRES_STATS: StatName[] = ["fuerza", "destreza", "inteligencia", "vitalidad", "suerte"];
-export const SLOTS: Slot[] = ["arma", "armadura", "casco", "accesorio"];
+export const SLOTS: Slot[] = ["arma", "armadura", "casco", "accesorio", "escudo", "carcaj", "grimorio"];
+const SLOTS_COMUNES: Slot[] = ["arma", "armadura", "casco", "accesorio"];
+const ARMA_POR_CLASE: Record<ClassDef["id"], TipoArma[]> = {
+  guerrero: ["espada", "hacha"],
+  tanque: ["maza", "martillo"],
+  arquero: ["arco", "ballesta"],
+  mago: ["baston", "varita"],
+};
+const SLOT_ESPECIAL_POR_CLASE: Record<ClassDef["id"], Slot> = {
+  guerrero: "escudo",
+  tanque: "escudo",
+  arquero: "carcaj",
+  mago: "grimorio",
+};
+
+export function slotsParaClase(claseId: ClassDef["id"]): Slot[] {
+  return [...SLOTS_COMUNES, SLOT_ESPECIAL_POR_CLASE[claseId]];
+}
 
 interface ConfigRareza {
   id: Rareza;
@@ -28,14 +53,17 @@ export const RAREZAS: ConfigRareza[] = [
 
 const ARMAS: Record<TipoArma, { nombre: string; stat: StatName }> = {
   espada: { nombre: "Espada", stat: "fuerza" },
-  arco: { nombre: "Arco", stat: "destreza" },
-  baston: { nombre: "Bastón", stat: "inteligencia" },
+  hacha: { nombre: "Hacha", stat: "fuerza" },
   maza: { nombre: "Maza", stat: "vitalidad" },
+  martillo: { nombre: "Martillo de guerra", stat: "vitalidad" },
+  arco: { nombre: "Arco", stat: "destreza" },
+  ballesta: { nombre: "Ballesta", stat: "destreza" },
+  baston: { nombre: "Bastón", stat: "inteligencia" },
+  varita: { nombre: "Varita", stat: "inteligencia" },
 };
-const TIPOS_ARMA = Object.keys(ARMAS) as TipoArma[];
 const STATS_OFENSIVOS: StatName[] = ["fuerza", "destreza", "inteligencia"];
 
-const BASE_NOMBRE: Record<Exclude<Slot, "arma">, string> = {
+const BASE_NOMBRE: Record<"armadura" | "casco" | "accesorio", string> = {
   armadura: "Armadura",
   casco: "Casco",
   accesorio: "Amuleto",
@@ -82,10 +110,12 @@ export function generarItem(
   suerte: number,
   statPreferido: StatName,
   rng: Rng,
+  claseId: ClassDef["id"],
 ): Item {
   const rareza = sortearRareza(suerte, rng);
-  const slot = elegir(SLOTS, rng);
-  const puntos = Math.max(2, Math.round(nivelItem * PUNTOS_POR_NIVEL_ITEM * rareza.multiplicador));
+  const slot = elegir(slotsParaClase(claseId), rng);
+  const puntosPorNivel = Math.round(nivelItem * PUNTOS_POR_NIVEL_ITEM * rareza.multiplicador);
+  const puntos = Math.max(PUNTOS_MINIMOS_RAREZA[rareza.id], puntosPorNivel);
   const sesgado = rng() < SESGO_HACIA_CLASE;
   const statSecundario =
     sesgado && STATS_OFENSIVOS.includes(statPreferido) ? statPreferido : elegir(STATS_OFENSIVOS, rng);
@@ -93,8 +123,9 @@ export function generarItem(
   let base: string;
   let bonos: Stats;
   if (slot === "arma") {
-    const tiposPreferidos = TIPOS_ARMA.filter((t) => ARMAS[t].stat === statPreferido);
-    const tipo = sesgado && tiposPreferidos.length > 0 ? elegir(tiposPreferidos, rng) : elegir(TIPOS_ARMA, rng);
+    const armasClase = ARMA_POR_CLASE[claseId];
+    const tiposPreferidos = armasClase.filter((t) => ARMAS[t].stat === statPreferido);
+    const tipo = sesgado && tiposPreferidos.length > 0 ? elegir(tiposPreferidos, rng) : elegir(armasClase, rng);
     base = ARMAS[tipo].nombre;
     bonos = repartir(puntos, { [ARMAS[tipo].stat]: 0.75, suerte: 0.25 });
   } else if (slot === "armadura") {
@@ -103,9 +134,18 @@ export function generarItem(
   } else if (slot === "casco") {
     base = BASE_NOMBRE.casco;
     bonos = repartir(puntos, { vitalidad: 0.4, [statSecundario]: 0.4, suerte: 0.2 });
-  } else {
+  } else if (slot === "accesorio") {
     base = BASE_NOMBRE.accesorio;
     bonos = repartir(puntos, { [statSecundario]: 0.5, suerte: 0.3, vitalidad: 0.2 });
+  } else if (slot === "escudo") {
+    base = claseId === "tanque" ? "Escudo torre" : "Broquel";
+    bonos = repartir(puntos, { vitalidad: 0.65, fuerza: 0.2, suerte: 0.15 });
+  } else if (slot === "carcaj") {
+    base = "Carcaj";
+    bonos = repartir(puntos, { destreza: 0.65, suerte: 0.25, vitalidad: 0.1 });
+  } else {
+    base = "Grimorio";
+    bonos = repartir(puntos, { inteligencia: 0.65, suerte: 0.25, vitalidad: 0.1 });
   }
 
   return { nombre: `${base} ${rareza.material}`, slot, rareza: rareza.id, nivelItem, bonos };
@@ -117,9 +157,10 @@ export function tirarBotin(
   suerteHeroe: number,
   statPreferido: StatName,
   rng: Rng,
+  claseId: ClassDef["id"],
 ): Item | null {
   if (rng() >= PROBABILIDAD_BOTIN) return null;
-  return generarItem(enemigo.nivel, suerteHeroe, statPreferido, rng);
+  return generarItem(enemigo.nivel, suerteHeroe, statPreferido, rng, claseId);
 }
 
 // ---------- Equipo ----------

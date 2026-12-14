@@ -2,8 +2,9 @@
 import classesJson from "../data/classes.json";
 import enemiesJson from "../data/enemies.json";
 import type { ClassDef, EnemyDef } from "../core/types";
-import { crearEnemigo, crearJugador, crearRng, simularCombate } from "../core/combat";
-import { crearAventura, siguientePelea } from "../core/aventura";
+import { crearEnemigo, crearJugador, crearRng, simularCombate, vidaMaxima } from "../core/combat";
+import { continuarExpedicion, crearAventura, iniciarExpedicion, perderExpedicion, retirarseExpedicion, siguientePelea } from "../core/aventura";
+import { bonosDeEquipo } from "../core/loot";
 
 const clases = classesJson as unknown as ClassDef[];
 const enemigos = (enemiesJson as unknown as EnemyDef[]).slice().sort((a, b) => a.nivel - b.nivel);
@@ -41,7 +42,14 @@ export function construirReporte(): string {
     for (let i = 1; i <= AVENTURAS; i++) {
       const av = crearAventura(clase);
       const rng = crearRng(i * 101);
-      while (!av.completada && av.peleas < MAX_PELEAS) siguientePelea(av, enemigos, rng);
+      const maxVida = () => vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados));
+      iniciarExpedicion(av, maxVida(), enemigos, i * 101);
+      while (av.expedicionActiva && av.peleas < MAX_PELEAS) {
+        const resultado = siguientePelea(av, enemigos, rng);
+        if (resultado.murio) perderExpedicion(av, maxVida());
+        else if (av.etapa >= enemigos.length) retirarseExpedicion(av, maxVida());
+        else continuarExpedicion(av, maxVida());
+      }
       peleas += av.peleas;
       derrotas += av.derrotas;
       nivel += av.heroe.nivel;

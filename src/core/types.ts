@@ -58,15 +58,16 @@ export interface CombatResult {
   turnos: number;
   log: string[];
   vidaRestanteJugador: number;
+  vidaInicialJugador: number;
   vidaMaxJugador: number;
   vidaMaxEnemigo: number;
   eventos: EventoCombate[];
 }
 
 // ---------- Loot ----------
-export type Slot = "arma" | "armadura" | "casco" | "accesorio";
+export type Slot = "arma" | "armadura" | "casco" | "accesorio" | "escudo" | "carcaj" | "grimorio";
 export type Rareza = "comun" | "poco_comun" | "raro" | "epico" | "legendario";
-export type TipoArma = "espada" | "arco" | "baston" | "maza";
+export type TipoArma = "espada" | "hacha" | "maza" | "martillo" | "arco" | "ballesta" | "baston" | "varita";
 
 export interface Item {
   nombre: string;

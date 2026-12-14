@@ -7,6 +7,8 @@ const MAX_TURNOS = 100;
 const VIDA_BASE = 100;
 const VIDA_POR_VITALIDAD = 8;
 const DEFENSA_POR_VITALIDAD = 0.5;
+const DEFENSA_POR_INTELIGENCIA = 0.5;
+const ATAQUE_SECUNDARIO_POR_FUERZA = 0.5;
 const MAGIA_IGNORA_DEFENSA = 0.5; // el daño mágico ignora esta fracción de la defensa
 
 export type Rng = () => number;
@@ -30,8 +32,9 @@ function statsEnNivel(base: Stats, crecimiento: Stats, nivel: number): Stats {
   return resultado;
 }
 
-export function crearJugador(clase: ClassDef, nivel: number, bonos?: Stats): Combatant {
+export function crearJugador(clase: ClassDef, nivel: number, bonos?: Stats, asignados?: Stats): Combatant {
   const stats = statsEnNivel(clase.statsBase, clase.crecimientoPorNivel, nivel);
+  if (asignados) for (const nombre of NOMBRES_STATS) stats[nombre] += asignados[nombre];
   if (bonos) {
     for (const nombre of NOMBRES_STATS) stats[nombre] += bonos[nombre];
   }
@@ -63,9 +66,11 @@ export function vidaMaxima(c: Combatant): number {
 }
 
 function calcularGolpe(atacante: Combatant, defensor: Combatant, rng: Rng) {
-  const ataque = atacante.stats[atacante.statPrincipal] * 2 * atacante.multiplicadorDanio;
+  const ataquePrincipal = atacante.stats[atacante.statPrincipal] * 2;
+  const ataqueSecundario = atacante.statPrincipal === "fuerza" ? 0 : atacante.stats.fuerza * ATAQUE_SECUNDARIO_POR_FUERZA;
+  const ataque = (ataquePrincipal + ataqueSecundario) * atacante.multiplicadorDanio;
 
-  let defensa = defensor.stats.vitalidad * DEFENSA_POR_VITALIDAD;
+  let defensa = defensor.stats.vitalidad * DEFENSA_POR_VITALIDAD + defensor.stats.inteligencia * DEFENSA_POR_INTELIGENCIA;
   if (atacante.tipoDanio === "magico") defensa *= MAGIA_IGNORA_DEFENSA;
   const reduccion = 50 / (50 + defensa);
 
@@ -79,8 +84,10 @@ function calcularGolpe(atacante: Combatant, defensor: Combatant, rng: Rng) {
 
 interface Participante { c: Combatant; vida: number; vidaMax: number; }
 
-export function simularCombate(jugador: Combatant, enemigo: Combatant, rng: Rng): CombatResult {
-  const j: Participante = { c: jugador, vida: vidaMaxima(jugador), vidaMax: vidaMaxima(jugador) };
+export function simularCombate(jugador: Combatant, enemigo: Combatant, rng: Rng, vidaInicialJugador = vidaMaxima(jugador)): CombatResult {
+  const maxVidaJugador = vidaMaxima(jugador);
+  const vidaInicio = Math.max(1, Math.min(maxVidaJugador, vidaInicialJugador));
+  const j: Participante = { c: jugador, vida: vidaInicio, vidaMax: maxVidaJugador };
   const e: Participante = { c: enemigo, vida: vidaMaxima(enemigo), vidaMax: vidaMaxima(enemigo) };
 
   const orden = e.c.stats.destreza > j.c.stats.destreza ? [e, j] : [j, e];
@@ -121,6 +128,7 @@ export function simularCombate(jugador: Combatant, enemigo: Combatant, rng: Rng)
     turnos: turno,
     log,
     vidaRestanteJugador: Math.max(0, j.vida),
+    vidaInicialJugador: vidaInicio,
     vidaMaxJugador: j.vidaMax,
     vidaMaxEnemigo: e.vida === undefined ? 0 : e.vidaMax,
     eventos,

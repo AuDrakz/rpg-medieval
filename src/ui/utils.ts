@@ -22,6 +22,9 @@ export const ICONO_SLOT: Record<Slot, string> = {
   armadura: "🥋",
   casco: "🪖",
   accesorio: "📿",
+  escudo: "🛡️",
+  carcaj: "🏹",
+  grimorio: "📖",
 };
 
 export const NOMBRE_SLOT: Record<Slot, string> = {
@@ -29,6 +32,9 @@ export const NOMBRE_SLOT: Record<Slot, string> = {
   armadura: "Armadura",
   casco: "Casco",
   accesorio: "Accesorio",
+  escudo: "Mano secundaria",
+  carcaj: "Carcaj",
+  grimorio: "Grimorio",
 };
 
 const ICONO_ENEMIGO: Record<string, string> = {

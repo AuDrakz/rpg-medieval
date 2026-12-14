@@ -9,26 +9,23 @@ import { cargarPartida } from "./core/guardado";
 
 const clases = classesJson as unknown as ClassDef[];
 const enemigos = (enemiesJson as unknown as EnemyDef[]).slice().sort((a, b) => a.nivel - b.nivel);
-
 const root = document.querySelector<HTMLDivElement>("#app")!;
 
 function pantallaSeleccion(): void {
   const guardada = cargarPartida(clases, enemigos.length);
-  mostrarSeleccionClase(
-    root,
-    clases,
-    pantallaJuego,
-    guardada
-      ? {
-          resumen: `${guardada.heroe.clase.nombre} · nivel ${guardada.heroe.nivel} · etapa ${guardada.etapa} de ${enemigos.length}`,
-          alContinuar: () => iniciarJuego(root, { clase: guardada.heroe.clase, enemigos, aventura: guardada, alSalir: pantallaSeleccion }),
-        }
-      : undefined,
-  );
-}
+  if (guardada) {
+    iniciarJuego(root, {
+      clase: guardada.heroe.clase,
+      enemigos,
+      aventura: guardada,
+      alCambiarPersonaje: pantallaSeleccion,
+    });
+    return;
+  }
 
-function pantallaJuego(clase: ClassDef): void {
-  iniciarJuego(root, { clase, enemigos, alSalir: pantallaSeleccion });
+  mostrarSeleccionClase(root, clases, (clase) => {
+    iniciarJuego(root, { clase, enemigos, alCambiarPersonaje: pantallaSeleccion });
+  });
 }
 
 if (location.hash === "#debug") {
