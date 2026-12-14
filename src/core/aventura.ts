@@ -22,6 +22,8 @@ export interface Aventura {
   botinEnRiesgo: Item[];
   semillaPelea: number;
   enemigosExpedicion: string[];
+  salasMercader: number[];
+  mercaderUsado: boolean;
   equipoProtegido: Equipo;
   slotsEquipoEnRiesgo: Slot[];
 }
@@ -57,6 +59,8 @@ export function crearAventura(clase: ClassDef): Aventura {
     botinEnRiesgo: [],
     semillaPelea: 0,
     enemigosExpedicion: [],
+    salasMercader: [],
+    mercaderUsado: false,
     equipoProtegido: {},
     slotsEquipoEnRiesgo: [],
   };
@@ -74,6 +78,8 @@ export function iniciarExpedicion(av: Aventura, vidaMax: number, enemigos: Enemy
     ? (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0
     : semilla >>> 0;
   av.enemigosExpedicion = generarSecuenciaEnemigos(enemigos, av.semillaPelea);
+  av.salasMercader = generarSalasMercader(enemigos.length, av.semillaPelea);
+  av.mercaderUsado = false;
   av.equipoProtegido = { ...av.heroe.equipo };
   av.slotsEquipoEnRiesgo = [];
 }
@@ -112,8 +118,38 @@ function limpiarExpedicion(av: Aventura, vidaMax: number): void {
   av.botinEnRiesgo = [];
   av.semillaPelea = 0;
   av.enemigosExpedicion = [];
+  av.salasMercader = [];
+  av.mercaderUsado = false;
   av.equipoProtegido = {};
   av.slotsEquipoEnRiesgo = [];
+}
+
+// El mercader aparece en dos salas elegidas al azar, distintas y reproducibles por expedición.
+export function generarSalasMercader(totalEtapas: number, semilla: number): number[] {
+  const candidatas = Array.from({ length: Math.max(0, totalEtapas - 1) }, (_, indice) => indice + 1);
+  const rng = crearRng((semilla ^ 0x6d2b79f5) >>> 0);
+  for (let i = candidatas.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [candidatas[i], candidatas[j]] = [candidatas[j], candidatas[i]];
+  }
+  return candidatas.slice(0, Math.min(2, candidatas.length)).sort((a, b) => a - b);
+}
+
+export function precioProteccionMercader(item: Item): number {
+  return Math.max(1, Math.ceil((Math.max(1, item.nivelItem * 4) * 0.25)));
+}
+
+export function protegerBotinConMercader(av: Aventura, indiceBotin: number): { item: Item; coste: number } | null {
+  if (!av.expedicionActiva || !av.decisionPendiente || av.mercaderUsado || !av.salasMercader.includes(av.etapa)) return null;
+  const item = av.botinEnRiesgo[indiceBotin];
+  if (!item) return null;
+  const coste = precioProteccionMercader(item);
+  if (av.oroEnRiesgo < coste) return null;
+  av.oroEnRiesgo -= coste;
+  av.botinEnRiesgo.splice(indiceBotin, 1);
+  av.heroe.inventario.push(item);
+  av.mercaderUsado = true;
+  return { item, coste };
 }
 
 export function siguientePelea(av: Aventura, enemigos: EnemyDef[], rng: Rng): ResultadoPelea {

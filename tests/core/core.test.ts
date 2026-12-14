@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import clasesJson from "../../src/data/classes.json";
 import enemigosJson from "../../src/data/enemies.json";
-import { crearAventura, generarSecuenciaEnemigos, iniciarExpedicion, perderExpedicion, retirarseExpedicion } from "../../src/core/aventura";
+import { crearAventura, generarSalasMercader, generarSecuenciaEnemigos, iniciarExpedicion, perderExpedicion, precioProteccionMercader, protegerBotinConMercader, retirarseExpedicion } from "../../src/core/aventura";
 import { crearEnemigo, crearJugador, crearRng, simularCombate, vidaMaxima } from "../../src/core/combat";
 import { deserializar, serializar } from "../../src/core/guardado";
 import type { ClassDef, EnemyDef, Item, Stats } from "../../src/core/types";
@@ -47,6 +47,11 @@ describe("determinismo", () => {
     expect(segunda.enemigosExpedicion).toEqual(primera.enemigosExpedicion);
     expect(primera.enemigosExpedicion).toHaveLength(enemigos.length);
     expect(generarSecuenciaEnemigos(enemigos, 13579)).toEqual(primera.enemigosExpedicion);
+    expect(segunda.salasMercader).toEqual(primera.salasMercader);
+    expect(generarSalasMercader(enemigos.length, 13579)).toEqual(primera.salasMercader);
+    expect(primera.salasMercader).toHaveLength(2);
+    expect(new Set(primera.salasMercader).size).toBe(2);
+    expect(primera.salasMercader.every((sala) => sala >= 1 && sala < enemigos.length)).toBe(true);
   });
 });
 
@@ -73,6 +78,8 @@ describe("guardado", () => {
     av.semillaPelea = 112233;
     av.equipoProtegido = { arma };
     av.slotsEquipoEnRiesgo = ["casco"];
+    av.salasMercader = [2, 7];
+    av.mercaderUsado = true;
     av.peleas = 8;
     av.derrotas = 2;
 
@@ -90,6 +97,8 @@ describe("guardado", () => {
       datos.inventario = [{ ...crearItem("arma", "Objeto manipulado"), bonos: { ...statsCero, fuerza: -1 } }];
     }],
     ["versión desconocida", (datos: Record<string, unknown>) => { datos.version = 999; }],
+    ["sala de mercader inválida", (datos: Record<string, unknown>) => { datos.salasMercader = [0, 999]; }],
+    ["marca de mercader inválida", (datos: Record<string, unknown>) => { datos.mercaderUsado = "sí"; }],
   ])("rechaza datos manipulados: %s", (_caso, manipular) => {
     const datos = JSON.parse(serializar(crearAventuraActiva())) as Record<string, unknown>;
     manipular(datos);
@@ -117,10 +126,83 @@ describe("guardado", () => {
     expect(migrada?.oroEnRiesgo).toBe(29);
     expect(migrada?.heroe.oro).toBe(11);
     expect(migrada?.enemigosExpedicion).toEqual([]);
+    expect(migrada?.salasMercader).toHaveLength(2);
+    expect(migrada?.mercaderUsado).toBe(false);
+  });
+
+  it("migra la versión 7 conservando la secuencia de enemigos y el equipo en riesgo", () => {
+    const av = crearAventuraActiva(7654321);
+    av.etapa = 3;
+    av.decisionPendiente = true;
+    av.semillaPelea = (7654321 + 2 * 0x9e3779b9) >>> 0;
+    const arma = crearItem("arma", "Espada base");
+    av.equipoProtegido = { arma };
+    av.slotsEquipoEnRiesgo = ["arma"];
+    const datos = JSON.parse(serializar(av)) as Record<string, unknown>;
+    datos.version = 7;
+    delete datos.salasMercader;
+    delete datos.mercaderUsado;
+
+    const migrada = deserializar(JSON.stringify(datos), clases, enemigos.length);
+
+    expect(migrada?.enemigosExpedicion).toEqual(av.enemigosExpedicion);
+    expect(migrada?.equipoProtegido).toEqual({ arma });
+    expect(migrada?.slotsEquipoEnRiesgo).toEqual(["arma"]);
+    expect(migrada?.salasMercader).toEqual(generarSalasMercader(enemigos.length, 7654321));
+    expect(deserializar(serializar(migrada!), clases, enemigos.length)?.salasMercader).toEqual(migrada?.salasMercader);
   });
 });
 
 describe("reglas de expedición", () => {
+  it("el mercader protege como máximo un objeto y cobra 25% del valor de venta", () => {
+    const av = crearAventuraActiva();
+    const item = crearItem("casco", "Casco encontrado");
+    av.etapa = av.salasMercader[0];
+    av.decisionPendiente = true;
+    av.oroEnRiesgo = 40;
+    av.botinEnRiesgo = [item];
+
+    expect(precioProteccionMercader(item)).toBe(3);
+    expect(protegerBotinConMercader(av, 0)).toEqual({ item, coste: 3 });
+    expect(av.oroEnRiesgo).toBe(37);
+    expect(av.heroe.inventario).toContainEqual(item);
+    expect(av.botinEnRiesgo).toEqual([]);
+    expect(av.mercaderUsado).toBe(true);
+    expect(protegerBotinConMercader(av, 0)).toBeNull();
+  });
+
+  it("el mercader no permite proteger fuera de una sala disponible ni sin oro suficiente", () => {
+    const av = crearAventuraActiva();
+    av.decisionPendiente = true;
+    av.oroEnRiesgo = 1;
+    av.botinEnRiesgo = [crearItem("casco", "Casco encontrado")];
+    av.etapa = Array.from({ length: enemigos.length - 1 }, (_, indice) => indice + 1).find((sala) => !av.salasMercader.includes(sala))!;
+    expect(protegerBotinConMercader(av, 0)).toBeNull();
+    av.etapa = av.salasMercader[0];
+    expect(protegerBotinConMercader(av, 0)).toBeNull();
+    expect(av.botinEnRiesgo).toHaveLength(1);
+  });
+
+  it("al morir conserva el objeto protegido y pierde el resto del botín y el oro en riesgo", () => {
+    const av = crearAventuraActiva();
+    const seguro = crearItem("casco", "Casco protegido");
+    const arriesgado = crearItem("accesorio", "Amuleto en riesgo");
+    av.etapa = av.salasMercader[0];
+    av.decisionPendiente = true;
+    av.oroEnRiesgo = 20;
+    av.botinEnRiesgo = [seguro, arriesgado];
+
+    expect(protegerBotinConMercader(av, 0)).not.toBeNull();
+    const xpAntes = av.heroe.xp;
+    perderExpedicion(av, 150);
+
+    expect(av.heroe.inventario).toContainEqual(seguro);
+    expect(av.heroe.inventario).not.toContainEqual(arriesgado);
+    expect(av.heroe.xp).toBe(xpAntes);
+    expect(av.heroe.oro).toBe(0);
+    expect(av.expedicionActiva).toBe(false);
+  });
+
   it("al retirarse asegura el botín y el oro", () => {
     const av = crearAventuraActiva();
     const botin = crearItem("casco", "Casco encontrado");

@@ -1,11 +1,11 @@
 import type { ClassDef, Item, Rareza, Slot, StatName } from "./types";
-import { crearAventura } from "./aventura";
+import { crearAventura, generarSalasMercader } from "./aventura";
 import type { Aventura } from "./aventura";
 import { SLOTS } from "./loot";
 import { xpParaSubir } from "./progression";
 
 const CLAVE = "aventura-medieval:partida";
-const VERSION = 7;
+const VERSION = 8;
 
 const STATS: StatName[] = ["fuerza", "destreza", "inteligencia", "vitalidad", "suerte"];
 const RAREZAS: Rareza[] = ["comun", "poco_comun", "raro", "epico", "legendario"];
@@ -31,6 +31,8 @@ interface Partida {
   botinEnRiesgo: Item[];
   semillaPelea: number;
   enemigosExpedicion: string[];
+  salasMercader: number[];
+  mercaderUsado: boolean;
   equipoProtegido: Partial<Record<Slot, Item>>;
   slotsEquipoEnRiesgo: Slot[];
   peleas: number;
@@ -58,6 +60,8 @@ export function serializar(av: Aventura): string {
     botinEnRiesgo: av.botinEnRiesgo,
     semillaPelea: av.semillaPelea,
     enemigosExpedicion: av.enemigosExpedicion,
+    salasMercader: av.salasMercader,
+    mercaderUsado: av.mercaderUsado,
     equipoProtegido: av.equipoProtegido,
     slotsEquipoEnRiesgo: av.slotsEquipoEnRiesgo,
     peleas: av.peleas,
@@ -96,15 +100,15 @@ export function deserializar(texto: string, clases: ClassDef[], totalEtapas: num
   } catch {
     return null;
   }
-  if (!esObjeto(datos) || (datos.version !== 2 && datos.version !== 3 && datos.version !== 4 && datos.version !== 5 && datos.version !== 6 && datos.version !== VERSION)) return null;
+  if (!esObjeto(datos) || (datos.version !== 2 && datos.version !== 3 && datos.version !== 4 && datos.version !== 5 && datos.version !== 6 && datos.version !== 7 && datos.version !== VERSION)) return null;
 
   const clase = clases.find((c) => c.id === datos.claseId);
   if (!clase) return null;
   if (!esEntero(datos.nivel, 1) || !esEntero(datos.xp, 0) || datos.xp >= xpParaSubir(datos.nivel)) return null;
   if (!esEntero(datos.etapa, 1) || datos.etapa > totalEtapas) return null;
-  const secuenciaCruda = datos.version === VERSION && Array.isArray(datos.enemigosExpedicion) ? datos.enemigosExpedicion : [];
+  const secuenciaCruda = datos.version >= 7 && Array.isArray(datos.enemigosExpedicion) ? datos.enemigosExpedicion : [];
   if (secuenciaCruda.some((id) => typeof id !== "string" || id.length === 0)
-    || (datos.version === VERSION && datos.expedicionActiva === true && secuenciaCruda.length !== 0 && secuenciaCruda.length !== totalEtapas)) return null;
+    || (datos.version >= 7 && datos.expedicionActiva === true && secuenciaCruda.length !== 0 && secuenciaCruda.length !== totalEtapas)) return null;
   if (!esEntero(datos.peleas, 0) || !esEntero(datos.derrotas, 0)) return null;
 
   const equipo: Partial<Record<Slot, Item>> = {};
@@ -125,6 +129,15 @@ export function deserializar(texto: string, clases: ClassDef[], totalEtapas: num
     inventario.push(item);
   }
   const activa = datos.version !== 2 && datos.expedicionActiva === true;
+  const salasMercaderCrudas = datos.version === VERSION && Array.isArray(datos.salasMercader) ? datos.salasMercader : [];
+  if (datos.version === VERSION && (!Array.isArray(datos.salasMercader) || typeof datos.mercaderUsado !== "boolean")) return null;
+  const salasMercader: number[] = [];
+  for (const sala of salasMercaderCrudas) {
+    if (!esEntero(sala, 1) || sala >= totalEtapas || salasMercader.includes(sala)) return null;
+    salasMercader.push(sala);
+  }
+  if (salasMercader.some((sala, indice) => indice > 0 && sala <= salasMercader[indice - 1])) return null;
+  if (activa && datos.version === VERSION && salasMercader.length !== Math.min(2, Math.max(0, totalEtapas - 1))) return null;
   const botinCrudo = activa && Array.isArray(datos.botinEnRiesgo) ? datos.botinEnRiesgo : [];
   const botinEnRiesgo: Item[] = [];
   for (const entrada of botinCrudo) {
@@ -134,7 +147,7 @@ export function deserializar(texto: string, clases: ClassDef[], totalEtapas: num
     botinEnRiesgo.push(item);
   }
   const equipoProtegido: Partial<Record<Slot, Item>> = {};
-  const protegidoCrudo = activa && (datos.version === 4 || datos.version === 5 || datos.version === VERSION) && esObjeto(datos.equipoProtegido)
+  const protegidoCrudo = activa && (datos.version === 4 || datos.version === 5 || datos.version === 7 || datos.version === VERSION) && esObjeto(datos.equipoProtegido)
     ? datos.equipoProtegido
     : activa ? equipo : {};
   for (const slot of SLOTS) {
@@ -143,7 +156,7 @@ export function deserializar(texto: string, clases: ClassDef[], totalEtapas: num
     if (!item) return null;
     equipoProtegido[slot] = item;
   }
-  const slotsRiesgoCrudo = activa && (datos.version === 4 || datos.version === 5 || datos.version === VERSION) && Array.isArray(datos.slotsEquipoEnRiesgo)
+  const slotsRiesgoCrudo = activa && (datos.version === 4 || datos.version === 5 || datos.version === 7 || datos.version === VERSION) && Array.isArray(datos.slotsEquipoEnRiesgo)
     ? datos.slotsEquipoEnRiesgo
     : [];
   const slotsEquipoEnRiesgo: Slot[] = [];
@@ -188,6 +201,12 @@ export function deserializar(texto: string, clases: ClassDef[], totalEtapas: num
   av.botinEnRiesgo = botinEnRiesgo;
   av.semillaPelea = semillaPelea as number;
   av.enemigosExpedicion = secuenciaCruda as string[];
+  const avancesSemilla = Math.max(0, (Number(datos.etapa) || 1) - 1);
+  const semillaInicial = ((semillaPelea as number) - Math.imul(avancesSemilla, 0x9e3779b9)) >>> 0;
+  av.salasMercader = activa
+    ? datos.version === VERSION ? salasMercader : generarSalasMercader(totalEtapas, semillaInicial)
+    : [];
+  av.mercaderUsado = activa && datos.version === VERSION && datos.mercaderUsado === true;
   av.equipoProtegido = equipoProtegido;
   av.slotsEquipoEnRiesgo = slotsEquipoEnRiesgo;
   return av;
