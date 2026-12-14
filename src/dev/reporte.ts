@@ -10,6 +10,210 @@ const clases = classesJson as unknown as ClassDef[];
 const enemigos = (enemiesJson as unknown as EnemyDef[]).slice().sort((a, b) => a.nivel - b.nivel);
 
 const MAX_PELEAS = 2000;
+const CAMPANIAS_POR_POLITICA = 100;
+const EXPEDICIONES_POR_CAMPANIA = 10;
+
+interface PoliticaExpedicion {
+  id: string;
+  nombre: string;
+  retiradaVidaPct: number | null;
+  retiradaTrasSala: number | null;
+  usarPocionesBajoPct: number | null;
+  usarFogata: boolean;
+  usarAlijo: boolean;
+}
+
+interface ResultadoPolitica {
+  politica: PoliticaExpedicion;
+  clase: ClassDef;
+  oroAsegurado: number;
+  itemsAsegurados: number;
+  xpGanada: number;
+  muertes: number;
+  expediciones: number;
+  valorNeto: number;
+}
+
+const POLITICAS_EXPEDICION: PoliticaExpedicion[] = [
+  { id: "avanzar", nombre: "Avanzar siempre · sin pociones", retiradaVidaPct: null, retiradaTrasSala: null, usarPocionesBajoPct: null, usarFogata: true, usarAlijo: true },
+  ...[30, 50, 70, 90].map((umbral) => ({
+    id: `vida-${umbral}`,
+    nombre: `Retirarse con vida ≤ ${umbral}%`,
+    retiradaVidaPct: umbral,
+    retiradaTrasSala: null,
+    usarPocionesBajoPct: null,
+    usarFogata: true,
+    usarAlijo: true,
+  })),
+  ...[3, 5, 7, 9].map((sala) => ({
+    id: `sala-${sala}`,
+    nombre: `Retirarse tras sala ${sala}`,
+    retiradaVidaPct: null,
+    retiradaTrasSala: sala,
+    usarPocionesBajoPct: null,
+    usarFogata: true,
+    usarAlijo: true,
+  })),
+  ...[30, 50, 70].map((umbral) => ({
+    id: `pocion-${umbral}`,
+    nombre: `Avanzar · poción con vida ≤ ${umbral}%`,
+    retiradaVidaPct: null,
+    retiradaTrasSala: null,
+    usarPocionesBajoPct: umbral,
+    usarFogata: true,
+    usarAlijo: true,
+  })),
+  { id: "eventos-ninguno", nombre: "Avanzar · ignorar fogata y alijo", retiradaVidaPct: null, retiradaTrasSala: null, usarPocionesBajoPct: null, usarFogata: false, usarAlijo: false },
+  { id: "evento-fogata", nombre: "Avanzar · usar fogata solamente", retiradaVidaPct: null, retiradaTrasSala: null, usarPocionesBajoPct: null, usarFogata: true, usarAlijo: false },
+  { id: "evento-alijo", nombre: "Avanzar · usar alijo solamente", retiradaVidaPct: null, retiradaTrasSala: null, usarPocionesBajoPct: null, usarFogata: false, usarAlijo: true },
+];
+
+function valorVenta(item: { nivelItem: number }): number {
+  return Math.max(1, item.nivelItem * 4);
+}
+
+function semillaExpedicion(campania: number, indiceExpedicion: number): number {
+  return (Math.imul(campania + 1, 0x9e3779b1) ^ Math.imul(indiceExpedicion + 1, 0x85ebca77)) >>> 0;
+}
+
+function simularPolitica(clase: ClassDef, politica: PoliticaExpedicion): ResultadoPolitica {
+  let oroAsegurado = 0;
+  let itemsAsegurados = 0;
+  let xpGanada = 0;
+  let muertes = 0;
+  let gastoPociones = 0;
+  let valorNetoItems = 0;
+  const totalExpediciones = CAMPANIAS_POR_POLITICA * EXPEDICIONES_POR_CAMPANIA;
+
+  for (let campania = 0; campania < CAMPANIAS_POR_POLITICA; campania++) {
+    const av = crearAventura(clase);
+    for (let indice = 0; indice < EXPEDICIONES_POR_CAMPANIA; indice++) {
+      if (politica.usarPocionesBajoPct !== null) {
+        while (av.heroe.oro >= 35 && av.heroe.pociones < 3) {
+          av.heroe.oro -= 35;
+          av.heroe.pociones++;
+          gastoPociones += 35;
+        }
+      }
+
+      const semilla = semillaExpedicion(campania, indice);
+      iniciarExpedicion(av, vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados)), enemigos, semilla);
+      let expedicionTerminada = false;
+
+      while (av.expedicionActiva && !expedicionTerminada && av.peleas < MAX_PELEAS) {
+        const resultado = siguientePelea(av, enemigos, crearRng(av.semillaPelea));
+        xpGanada += resultado.xpGanada;
+
+        if (resultado.murio) {
+          muertes++;
+          perderExpedicion(av, vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados)));
+          expedicionTerminada = true;
+          continue;
+        }
+
+        if (!politica.usarFogata && av.etapa === 3) av.vidaActual = resultado.combate.vidaRestanteJugador;
+        if (!politica.usarAlijo && av.etapa === 6) av.oroEnRiesgo -= 20 + resultado.enemigo.nivel * 4;
+
+        const maxVida = vidaMaxima(crearJugador(clase, av.heroe.nivel, bonosDeEquipo(av.heroe.equipo), av.heroe.puntosAsignados));
+        if (politica.usarPocionesBajoPct !== null) {
+          while (av.heroe.pociones > 0 && av.vidaActual / maxVida <= politica.usarPocionesBajoPct / 100) {
+            const vidaAnterior = av.vidaActual;
+            av.vidaActual = Math.min(maxVida, av.vidaActual + Math.ceil(maxVida * 0.35));
+            if (av.vidaActual === vidaAnterior) break;
+            av.heroe.pociones--;
+          }
+        }
+
+        const vidaPct = (av.vidaActual / maxVida) * 100;
+        const debeRetirarse = (politica.retiradaVidaPct !== null && vidaPct <= politica.retiradaVidaPct)
+          || (politica.retiradaTrasSala !== null && av.etapa >= politica.retiradaTrasSala);
+        if (debeRetirarse || av.etapa >= enemigos.length) {
+          const valorBotin = av.botinEnRiesgo.reduce((total, item) => total + valorVenta(item), 0);
+          const itemsEquipadosEnRiesgo = av.slotsEquipoEnRiesgo
+            .map((slot) => av.heroe.equipo[slot])
+            .filter((item) => item !== undefined);
+          const valorEquipoEnRiesgo = itemsEquipadosEnRiesgo.reduce((total, item) => total + valorVenta(item), 0);
+          const asegurado = retirarseExpedicion(av, maxVida);
+          oroAsegurado += asegurado.oroAsegurado;
+          itemsAsegurados += asegurado.objetosAsegurados;
+          // Los objetos valen su precio de venta; el equipo protegido ya era del héroe antes de esta expedición.
+          valorNetoItems += valorBotin + valorEquipoEnRiesgo;
+          expedicionTerminada = true;
+        } else {
+          continuarExpedicion(av, maxVida);
+        }
+      }
+    }
+  }
+
+  const valorNeto = oroAsegurado + valorNetoItems - gastoPociones;
+  return {
+    politica,
+    clase,
+    oroAsegurado: oroAsegurado / totalExpediciones,
+    itemsAsegurados: itemsAsegurados / totalExpediciones,
+    xpGanada: xpGanada / totalExpediciones,
+    muertes: muertes / totalExpediciones,
+    expediciones: totalExpediciones,
+    valorNeto: valorNeto / totalExpediciones,
+  };
+}
+
+function construirReportePoliticas(): string[] {
+  const resultados = clases.flatMap((clase) => POLITICAS_EXPEDICION.map((politica) => simularPolitica(clase, politica)));
+  const filas = [
+    "",
+    `=== POLÍTICAS DE EXPEDICIÓN (${CAMPANIAS_POR_POLITICA} campañas × ${EXPEDICIONES_POR_CAMPANIA} expediciones; mismas semillas para todas) ===`,
+    "Métrica por expedición: oro asegurado bruto; objetos asegurados; XP ganado; muertes sobre expediciones; valor neto = oro + precio de venta de objetos asegurados − gasto en pociones.",
+    "Clase".padEnd(10) + "Política".padEnd(44) + "Oro".padStart(9) + "Objetos".padStart(10) + "XP".padStart(10) + "Muertes".padStart(10) + "Valor neto".padStart(13),
+  ];
+
+  for (const clase of clases) {
+    for (const resultado of resultados.filter((fila) => fila.clase.id === clase.id)) {
+      filas.push(
+        clase.nombre.padEnd(10)
+          + resultado.politica.nombre.padEnd(44)
+          + resultado.oroAsegurado.toFixed(1).padStart(9)
+          + resultado.itemsAsegurados.toFixed(2).padStart(10)
+          + resultado.xpGanada.toFixed(1).padStart(10)
+          + `${(resultado.muertes * 100).toFixed(1)}%`.padStart(10)
+          + resultado.valorNeto.toFixed(1).padStart(13),
+      );
+    }
+  }
+
+  const metricas: Array<{ nombre: string; valor: (fila: ResultadoPolitica) => number; menorEsMejor?: boolean }> = [
+    { nombre: "oro", valor: (fila) => fila.oroAsegurado },
+    { nombre: "objetos", valor: (fila) => fila.itemsAsegurados },
+    { nombre: "XP", valor: (fila) => fila.xpGanada },
+    { nombre: "supervivencia", valor: (fila) => fila.muertes, menorEsMejor: true },
+    { nombre: "valor neto", valor: (fila) => fila.valorNeto },
+  ];
+  const politicasLideresGlobales = new Set(POLITICAS_EXPEDICION.map((politica) => politica.id));
+  filas.push("", "Líderes por clase y métrica (sirve para ver los intercambios entre estrategias):");
+  for (const clase of clases) {
+    const deClase = resultados.filter((fila) => fila.clase.id === clase.id);
+    const lideresTexto: string[] = [];
+    for (const metrica of metricas) {
+      const valores = deClase.map(metrica.valor);
+      const mejor = metrica.menorEsMejor ? Math.min(...valores) : Math.max(...valores);
+      const lideres = deClase.filter((fila) => Math.abs(metrica.valor(fila) - mejor) < 1e-9);
+      for (const politica of POLITICAS_EXPEDICION) {
+        if (!lideres.some((fila) => fila.politica.id === politica.id)) politicasLideresGlobales.delete(politica.id);
+      }
+      lideresTexto.push(`${metrica.nombre}: ${lideres.map((fila) => fila.politica.nombre).join(" / ")}`);
+    }
+    filas.push(`${clase.nombre}: ${lideresTexto.join(" · ")}`);
+  }
+
+  filas.push(
+    "",
+    politicasLideresGlobales.size > 0
+      ? `Posible dominancia global (líder en las cinco métricas para todas las clases): ${POLITICAS_EXPEDICION.filter((politica) => politicasLideresGlobales.has(politica.id)).map((politica) => politica.nombre).join(" / ")}`
+      : "No hay una misma política que lidere las cinco métricas en todas las clases; revisa los líderes por métrica para ver los intercambios.",
+  );
+  return filas;
+}
 
 export function construirReporte(): string {
   const lineas: string[] = [];
@@ -62,5 +266,6 @@ export function construirReporte(): string {
     );
   }
 
+  lineas.push(...construirReportePoliticas());
   return lineas.join("\n");
 }
